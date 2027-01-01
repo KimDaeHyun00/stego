@@ -226,7 +226,10 @@ export const BotTask = Schema.Struct({
    * thread. Work that was stopped or failed keeps what it had said. Null when it said nothing.
    */
   replyExcerpt: OmittedWhenNull(Schema.String),
-  /** The provider's structured failure when the turn itself failed; null for every other ending. */
+  /**
+   * The structured failure when the turn itself failed or never began; null for every other ending.
+   * On a queued or active task, what it waits to get past: the server tries again by itself.
+   */
   failureDetail: OmittedWhenNull(OrchestrationV2ProviderFailure),
   /** Answers the open question of this task; absent for every prompt that is not a reply. */
   replyToTaskId: Schema.optionalKey(BotTaskId),
@@ -257,7 +260,7 @@ export const BotTask = Schema.Struct({
    */
   continuesTaskId: Schema.optionalKey(BotTaskId),
   createdAt: IsoDateTime,
-  /** When execution actually began — the claim moment, not the enqueue. Null while queued and on rows predating the column. */
+  /** When execution actually began — the claim moment, not the enqueue. Null while queued, when it never began and on rows predating the column. */
   startedAt: Schema.NullOr(IsoDateTime),
   completedAt: Schema.NullOr(IsoDateTime),
 });

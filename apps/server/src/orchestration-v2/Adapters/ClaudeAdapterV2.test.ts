@@ -13786,6 +13786,8 @@ describe("ClaudeAdapterV2 background wake turns", () => {
             : undefined,
           true,
         );
+        // Not a lost connection, which a bot would try again for hours.
+        assert.equal(terminal1.failure?.class, "provider_error");
 
         yield* harness.startTurn(2);
         yield* Queue.offer(

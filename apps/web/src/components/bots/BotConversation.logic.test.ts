@@ -104,6 +104,15 @@ describe("buildBotConversation", () => {
     });
     expect(buildBotConversation([running, next], []).starting).toBeNull();
     expect(buildBotConversation([row("earlier", 1), next], []).starting?.id).toBe(next.id);
+
+    // A review that waits for an account is beside the work it is about, and still in front.
+    const review = row("review", 1, {
+      kind: "review",
+      status: "queued",
+      completedAt: null,
+      failureDetail: { class: "usage_limit", message: "", code: null, retryable: true },
+    });
+    expect(keys([review, next], []).waiting).toEqual(["next"]);
   });
 });
 

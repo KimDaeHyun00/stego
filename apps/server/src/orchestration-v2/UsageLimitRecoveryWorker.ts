@@ -74,6 +74,8 @@ export class UsageLimitRecovery extends Context.Service<
       readonly runId: RunId;
       /** The bot's task that waits. The sweep leaves its thread alone, so the wait moves it on. */
       readonly taskId?: BotTaskId;
+      /** Runs while the work has to wait. When it ends, so does the wait: there is another way on. */
+      readonly whileWaiting?: Effect.Effect<unknown>;
     }) => Effect.Effect<
       RunId | undefined,
       | ProjectionStore.ProjectionStoreV2Error
@@ -702,7 +704,7 @@ const make = Effect.gen(function* () {
 
   const continuation: UsageLimitRecovery["Service"]["continuation"] = Effect.fn(
     "UsageLimitRecoveryWorker.continuation",
-  )(function* ({ runId, taskId, threadId }) {
+  )(function* ({ runId, taskId, threadId, whileWaiting = Effect.never }) {
     let actions = 0;
     while (true) {
       const sequence = yield* orchestrator.getThreadEventSequence(threadId);
@@ -735,7 +737,12 @@ const make = Effect.gen(function* () {
       if (!resumesAtReset && waitUntilMs === Infinity) return undefined;
       const waits = [waitUntilMs, resumesAtReset ? Date.parse(recovery.resetAt) : Infinity];
       const pauseMs = Math.min(...waits.map((ms) => ms - nowMs).filter((ms) => ms > 0), RECHECK_MS);
-      yield* changed(threadId, sequence).pipe(Effect.timeoutOption(pauseMs));
+      const isOver = yield* changed(threadId, sequence).pipe(
+        Effect.timeoutOption(pauseMs),
+        Effect.as(false),
+        Effect.raceFirst(Effect.as(whileWaiting, true)),
+      );
+      if (isOver) return undefined;
     }
   });
 

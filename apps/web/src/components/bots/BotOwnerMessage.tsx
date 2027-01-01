@@ -33,6 +33,7 @@ import {
   botToneStyle,
 } from "./BotMessage";
 import { BotMessageAttachments } from "./BotMessageAttachments";
+import { useBotFailureText } from "./BotFailure";
 import { useBotOutcome } from "./BotOutcome";
 import { useBotTaskMenu } from "./useBotTaskMenu";
 
@@ -140,6 +141,14 @@ function BotReportCard({
   const navigate = useNavigate();
   const { openMenu } = useBotTaskMenu(environmentId);
   const outcome = useBotOutcome(source.task, false);
+  const failure = useBotFailureText(source.task);
+  const reason =
+    outcome?.tone !== "error"
+      ? undefined
+      : failure === null
+        ? source.task.outcomeDetail?.summary
+        : // The engine's own words say what the first sentence leaves open.
+          [failure.text, failure.detail].filter((words) => words !== null).join(" ");
   // It may report on what it was given long before the turn that ended this work.
   const about =
     allTasks.find((task) => task.id === source.task.continuesTaskId)?.prompt ?? source.task.prompt;
@@ -177,6 +186,11 @@ function BotReportCard({
         <span className="truncate text-xs leading-5 text-muted-foreground">
           {withModelNames(about)}
         </span>
+        {reason === undefined ? null : (
+          <span className="line-clamp-2 text-xs leading-5 wrap-anywhere text-foreground">
+            {withModelNames(reason)}
+          </span>
+        )}
       </span>
       <ChevronRightIcon
         aria-hidden

@@ -932,8 +932,12 @@ const make = Effect.gen(function* () {
         ),
       );
     // A restored bot has a queue to go on with. An archived one leaves work undone, and whoever
-    // waits for it hears so now.
-    if ((existing.archivedAt === null) !== (bot.archivedAt === null)) {
+    // waits for it hears so now. Work that waits for an account need not wait on another model.
+    if (
+      (existing.archivedAt === null) !== (bot.archivedAt === null) ||
+      input.modelSelection !== undefined ||
+      input.reviewModelSelection !== undefined
+    ) {
       yield* dispatcher.wake(bot.id);
     }
     yield* changeEvents.notify;
@@ -987,6 +991,7 @@ const make = Effect.gen(function* () {
             UPDATE bot_tasks
             SET status = 'cancelled',
                 outcome = 'cancelled',
+                failure_detail = NULL,
                 completed_at = ${now}
             WHERE bot_id = ${id}
               AND status NOT IN ('done', 'failed', 'cancelled')
@@ -1792,10 +1797,12 @@ const make = Effect.gen(function* () {
     function* (input) {
       const now = yield* isoNow;
       // Only a queued task cancels; the guard is in the write so a race cannot end a started one.
+      // What it waited for is not why it ended.
       const rows = yield* sql<BotTaskRow>`
         UPDATE bot_tasks
         SET status = 'cancelled',
             outcome = 'cancelled',
+            failure_detail = NULL,
             completed_at = ${now}
         WHERE task_id = ${input.id}
           AND status = 'queued'

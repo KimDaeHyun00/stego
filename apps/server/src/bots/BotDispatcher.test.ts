@@ -16,6 +16,7 @@ import {
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
+  ProviderPoolError,
   RunId,
   ThreadId,
   type BotTaskEnqueueInput,
@@ -23,6 +24,7 @@ import {
 } from "@stego-dev/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
+import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
@@ -33,13 +35,17 @@ import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as TestClock from "effect/testing/TestClock";
 
+import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as UsageLimitRecoveryWorker from "../orchestration-v2/UsageLimitRecoveryWorker.ts";
 import * as BotTaskInputs from "./BotTaskInputs.ts";
 import * as LiveSwarmStore from "../swarm/LiveSwarmStore.ts";
 import * as BotChangeEvents from "./BotChangeEvents.ts";
+import * as PooldClient from "../pool/PooldClient.ts";
+import * as Scheduler from "../scheduling/Scheduler.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
@@ -65,6 +71,17 @@ const continuedRunId = RunId.make("run:continued");
 const executionRunId = RunId.make("run:execution");
 const turnStartedAt = DateTime.makeUnsafe("2026-12-25T09:00:00.000Z");
 const projectDefaultModelSelection = { instanceId: "codex", model: "gpt-5-codex" } as never;
+const usageLimit = {
+  class: "usage_limit" as const,
+  message: "Resets at 14:00.",
+  code: null,
+  retryable: null,
+};
+const brokenConnection = {
+  ...usageLimit,
+  class: "provider_error" as const,
+  message: "API Error: Connection error.",
+};
 
 const decodeCreate = Schema.decodeUnknownEffect(BotCreateInput);
 const decodeUpdate = Schema.decodeEffect(BotUpdateInput);
@@ -82,6 +99,10 @@ function makeTestLayer(input: {
   readonly sends: Ref.Ref<ReadonlyArray<ThreadManagementService.ThreadManagementSendInput>>;
   readonly terminalStatus: "completed" | "failed" | "cancelled";
   readonly statusForRun?: (runId: RunId) => "completed" | "failed";
+  /** How long each turn works. */
+  readonly worksFor?: () => Duration.Input;
+  /** Whether a turn only takes that long, without a command that ends with it. */
+  readonly hangs?: () => boolean;
   /** The thread's turns, which only a wait that takes long looks through. */
   readonly runs?: ReadonlyArray<{
     readonly id: RunId;
@@ -105,8 +126,10 @@ function makeTestLayer(input: {
   readonly newestRun?: { readonly id: RunId; readonly ordinal: number };
   /** Gets each command about a queued message. The bot's own is in the queue at the first look. */
   readonly queueCommands?: Queue.Queue<string>;
-  /** When the owner pressed Stop in the thread. The bot's own turn began at `turnStartedAt`. */
-  readonly stoppedAt?: DateTime.Utc;
+  /** When the owner pressed Stop in the thread. The bot's first turn began at `turnStartedAt`. */
+  readonly stoppedAt?: () => DateTime.Utc | undefined;
+  /** Why a start is refused, asked once for each try. */
+  readonly refusal?: (text: string) => Orchestrator.OrchestratorV2Error | undefined;
   readonly dispatcherLayer?: typeof BotDispatcher.layer;
   readonly sendStarted?: Deferred.Deferred<void>;
   readonly modeSets?: Ref.Ref<
@@ -118,7 +141,14 @@ function makeTestLayer(input: {
   readonly providers?: ReadonlyArray<ServerProvider>;
 }) {
   const shellMode = { current: "full-access" };
+  const unlessRefused = <A>(text: string, start: Effect.Effect<A>) =>
+    Effect.suspend(() => {
+      const refusal = input.refusal?.(text);
+      return refusal === undefined ? start : Effect.fail(refusal);
+    });
   let waits = 0;
+  const sentAt = new Map<RunId, DateTime.Utc>();
+  const dispatched = new Set<string>();
   const shell = {
     projectId,
     deletedAt: null,
@@ -184,33 +214,47 @@ function makeTestLayer(input: {
     CompletionReceipts.layer,
     PlanArtifacts.layer,
     LiveSwarmStore.layer.pipe(Layer.provide(SqlitePersistence.layerMemory)),
+    Scheduler.layer,
     Layer.mock(UsageLimitRecoveryWorker.UsageLimitRecovery)({
       continuation: input.continuation ?? (() => Effect.undefined),
     }),
     Layer.mock(ThreadLaunchService.ThreadLaunchService)({
       launch: (launchInput) =>
-        Ref.modify(input.launches, (current) => {
-          // One run id per launch: a bot that launches both an execution and a conversation
-          // session must not see its first run's text in the second session.
-          const runId =
-            current.length === 0 ? firstRunId : RunId.make(`run:launch-${current.length + 1}`);
-          return [
-            {
-              threadId,
-              projection: {
-                runs: [
-                  {
-                    id: runId,
-                    userMessageId: launchInput.initialMessage?.messageId,
-                    status: "running",
-                  },
-                ],
-              },
-              resumed: false,
-            } as never,
-            [...current, launchInput],
-          ] as const;
-        }),
+        unlessRefused(
+          launchInput.initialMessage?.text ?? "",
+          Ref.modify(input.launches, (current) => {
+            // One run id per launch: a bot that launches both an execution and a conversation
+            // session must not see its first run's text in the second session.
+            const runId =
+              current.length === 0 ? firstRunId : RunId.make(`run:launch-${current.length + 1}`);
+            return [
+              {
+                threadId,
+                projection: {
+                  runs: [
+                    {
+                      id: runId,
+                      userMessageId: launchInput.initialMessage?.messageId,
+                      status: "running",
+                    },
+                  ],
+                },
+                resumed: false,
+              } as never,
+              [...current, launchInput],
+            ] as const;
+          }),
+        ).pipe(
+          Effect.mapError(
+            (cause) =>
+              new ThreadLaunchService.ThreadLaunchError({
+                operation: "create-thread",
+                commandId: launchInput.commandId,
+                projectId: launchInput.projectId,
+                cause,
+              }),
+          ),
+        ),
     }),
     Layer.mock(ThreadManagementService.ThreadManagementService)({
       getThreadShell: (candidate) =>
@@ -221,6 +265,9 @@ function makeTestLayer(input: {
         ),
       dispatch: (command) =>
         Effect.gen(function* () {
+          // A known command is answered without doing anything.
+          if (dispatched.has(command.commandId)) return {} as never;
+          dispatched.add(command.commandId);
           if (command.type === "thread.runtime-mode.set") {
             shellMode.current = command.runtimeMode;
             if (input.modeSets !== undefined) {
@@ -238,18 +285,29 @@ function makeTestLayer(input: {
           return {} as never;
         }),
       sendToThread: (sendInput) =>
-        Ref.update(input.sends, (current) => [...current, sendInput]).pipe(
-          Effect.tap(() =>
-            input.sendStarted === undefined
-              ? Effect.void
-              : Deferred.succeed(input.sendStarted, undefined).pipe(Effect.asVoid),
+        unlessRefused(
+          sendInput.text,
+          Ref.update(input.sends, (current) => [...current, sendInput]).pipe(
+            Effect.tap(() =>
+              input.sendStarted === undefined
+                ? Effect.void
+                : Deferred.succeed(input.sendStarted, undefined).pipe(Effect.asVoid),
+            ),
+            Effect.andThen(DateTime.now),
+            Effect.map((now) => {
+              const id = sendInput.messageId.includes(":again:")
+                ? RunId.make(`run:${sendInput.messageId}`)
+                : sendInput.messageId.endsWith(":execute")
+                  ? executionRunId
+                  : continuedRunId;
+              sentAt.set(id, now);
+              return { run: { id, status: "queued" } } as never;
+            }),
           ),
-          Effect.as({
-            run: {
-              id: sendInput.messageId.endsWith(":execute") ? executionRunId : continuedRunId,
-              status: "queued",
-            },
-          } as never),
+        ),
+      hasReceipt: (commandId) =>
+        Ref.get(input.sends).pipe(
+          Effect.map((sent) => sent.some((command) => command.commandId === commandId)),
         ),
       getThreadRecords: (_threadId, fields, filter) => {
         if ((fields as ReadonlyArray<string>).includes("runs")) {
@@ -262,8 +320,16 @@ function makeTestLayer(input: {
           });
           return Effect.succeed({ runs, subagents: input.helpers ?? [], turnItems } as never);
         }
+        if (filter?.turnItemTypes?.includes("command_execution")) {
+          return Effect.map(DateTime.now, (completedAt) => ({
+            turnItems: input.hangs?.()
+              ? []
+              : [{ type: "command_execution", status: "completed", completedAt }],
+          })) as never;
+        }
         if (filter?.turnItemTypes?.includes("run_interrupt_request")) {
-          const turnItems = input.stoppedAt === undefined ? [] : [{ startedAt: input.stoppedAt }];
+          const stoppedAt = input.stoppedAt?.();
+          const turnItems = stoppedAt === undefined ? [] : [{ startedAt: stoppedAt }];
           return Effect.succeed({ messages: [], turnItems, providerTurns: [] } as never);
         }
         const runId = filter?.turnItemRunId as RunId | undefined;
@@ -296,7 +362,7 @@ function makeTestLayer(input: {
                     type: "error",
                     failure: input.failureForRun(runId),
                     messageId: null,
-                    status: "completed",
+                    status: "failed",
                   },
                 ]
               : []),
@@ -312,7 +378,7 @@ function makeTestLayer(input: {
             id: waitInput.runId,
             ordinal: 2,
             status: input.statusForRun?.(waitInput.runId!) ?? input.terminalStatus,
-            startedAt: turnStartedAt,
+            startedAt: sentAt.get(waitInput.runId!) ?? turnStartedAt,
           },
           timedOut: false,
         };
@@ -326,6 +392,7 @@ function makeTestLayer(input: {
         if (newest !== undefined && waits === 1)
           return Effect.succeed({ ...waited, timedOut: true } as never);
         return Deferred.await(input.finishRuns).pipe(
+          Effect.andThen(Effect.suspend(() => Effect.sleep(input.worksFor?.() ?? 0))),
           Effect.as({
             ...waited,
             ...(newest === undefined ? {} : { resultRun: { ...newest, status: "completed" } }),
@@ -621,6 +688,199 @@ it.effect("a failed turn skips a cancelled task and advances to the next queued 
       assert.notInclude(sentInputs[0]?.text ?? "", "cancelled task");
     }).pipe(Effect.provide(layer));
   }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("work that no account has room for waits in line and starts once one has", () =>
+  Effect.gen(function* () {
+    const baseDir = yield* makeTempBaseDir();
+    const finishRuns = yield* Deferred.make<void>();
+    const launches = yield* Ref.make<ReadonlyArray<ThreadLaunchService.ThreadLaunchInput>>([]);
+    const sends = yield* Ref.make<ReadonlyArray<ThreadManagementService.ThreadManagementSendInput>>(
+      [],
+    );
+    const modeSets = yield* Ref.make<ReadonlyArray<{ threadId: string; runtimeMode: string }>>([]);
+    yield* TestClock.setTime(Date.parse("2027-01-02T00:15:00.000Z"));
+    const roomAtMs = Date.parse("2027-01-02T00:45:00.000Z");
+    let tries = 0;
+    let isFull = true;
+    let isBroken = false;
+    let minutesOfWork = 1;
+    const working = yield* Deferred.make<void>();
+    const layer = makeTestLayer({
+      baseDir,
+      finishRuns,
+      launches,
+      sends,
+      modeSets,
+      terminalStatus: "completed",
+      worksFor: () => {
+        Deferred.doneUnsafe(working, Exit.void);
+        return { minutes: minutesOfWork };
+      },
+      refusal: () => {
+        tries += 1;
+        if (isBroken) return new ProviderPoolError({ detail: "No answer." });
+        return isFull
+          ? new PooldClient.PoolExhausted({
+              poolId: "pool",
+              threadId,
+              nextAvailableAtMs: roomAtMs,
+            })
+          : undefined;
+      },
+    });
+
+    yield* Effect.gen(function* () {
+      const bots = yield* BotService.BotService;
+      const dispatcher = yield* BotDispatcher.BotDispatcher;
+      const bot = (yield* bots.create(yield* decodeCreate({ name: "Ada", projectId }))).bot;
+      const tasks = bots.listTasks({ botId: bot.id }).pipe(Effect.map((list) => list.tasks));
+      yield* Deferred.succeed(finishRuns, undefined);
+      const { task: waiting } = yield* enqueue(bots, { botId: bot.id, prompt: "check the page" });
+      assert.deepInclude(waiting, { status: "queued", threadId: null, startedAt: null });
+      assert.deepInclude(waiting.failureDetail, {
+        class: "usage_limit",
+        resetAt: "2027-01-02T00:45:00.000Z",
+      });
+      const next = yield* enqueue(bots, { botId: bot.id, prompt: "and then the next one" });
+      assert.strictEqual(next.task.failureDetail, null);
+
+      // Only the one in front asks, and not before an account has room again.
+      const asked = tries;
+      yield* TestClock.adjust("29 minutes");
+      yield* dispatcher.drain;
+      assert.strictEqual(tries, asked);
+
+      // The half hour counts for nothing when something else is wrong then.
+      isFull = false;
+      isBroken = true;
+      yield* TestClock.adjust("1 minute");
+      yield* dispatcher.drain;
+      assert.strictEqual((yield* tasks)[0]?.status, "queued");
+
+      isBroken = false;
+      yield* TestClock.adjust("5 seconds");
+      yield* Deferred.await(working);
+      assert.deepInclude((yield* tasks)[0], { status: "active", failureDetail: null });
+      minutesOfWork = 0;
+      yield* TestClock.adjust("1 minute");
+      yield* dispatcher.drain;
+      assert.deepStrictEqual(
+        (yield* tasks).map(({ status }) => status),
+        ["done", "done"],
+      );
+      assert.strictEqual((yield* Ref.get(launches))[0]?.initialMessage?.text, "check the page");
+      assert.strictEqual((yield* Ref.get(sends))[0]?.text, "and then the next one");
+
+      // Stop takes the waiting one out of the line, and the one behind it gets its turn.
+      isFull = true;
+      const stopped = yield* enqueue(bots, { botId: bot.id, prompt: "not any more" });
+      yield* enqueue(bots, { botId: bot.id, prompt: "this instead" });
+      isFull = false;
+      yield* bots.cancelTask({ id: stopped.task.id });
+      yield* dispatcher.drain;
+      assert.deepStrictEqual(
+        (yield* tasks).slice(2).map(({ status, failureDetail }) => [status, failureDetail]),
+        [
+          ["cancelled", null],
+          ["done", null],
+        ],
+      );
+
+      // Nor does it wait for the old accounts once its owner picks another model. What the owner
+      // allows by then is what counts, not what the first try had set.
+      isFull = true;
+      yield* bots.update({ id: bot.id, runtimeMode: "auto-accept-edits" });
+      yield* enqueue(bots, { botId: bot.id, prompt: "on the other one" });
+      isFull = false;
+      const modelSelection = { instanceId: ProviderInstanceId.make("other"), model: "model-2" };
+      yield* bots.update({ id: bot.id, modelSelection, runtimeMode: "approval-required" });
+      yield* dispatcher.drain;
+      assert.deepInclude((yield* Ref.get(sends)).at(-1), {
+        text: "on the other one",
+        modelSelection,
+      });
+      assert.deepStrictEqual(
+        (yield* Ref.get(modeSets)).map(({ runtimeMode }) => runtimeMode),
+        ["auto-accept-edits", "approval-required"],
+      );
+    }).pipe(Effect.provide(layer));
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect(
+  "work that keeps failing to start ends after a few minutes, and who gave it hears why",
+  () =>
+    Effect.gen(function* () {
+      const baseDir = yield* makeTempBaseDir();
+      const finishRuns = yield* Deferred.make<void>();
+      const launches = yield* Ref.make<ReadonlyArray<ThreadLaunchService.ThreadLaunchInput>>([]);
+      const sends = yield* Ref.make<
+        ReadonlyArray<ThreadManagementService.ThreadManagementSendInput>
+      >([]);
+      let tries = 0;
+      const layer = makeTestLayer({
+        baseDir,
+        finishRuns,
+        launches,
+        sends,
+        terminalStatus: "completed",
+        refusal: (text) => {
+          if (text !== "check the page") return undefined;
+          tries += 1;
+          return new ProviderPoolError({ detail: "The account helper does not answer." });
+        },
+      });
+
+      yield* Effect.gen(function* () {
+        const bots = yield* BotService.BotService;
+        const dispatcher = yield* BotDispatcher.BotDispatcher;
+        const taskInputs = yield* BotTaskInputs.BotTaskInputStore;
+        yield* Deferred.succeed(finishRuns, undefined);
+        const hire = (name: string) =>
+          decodeCreate({ name, projectId }).pipe(
+            Effect.flatMap(bots.create),
+            Effect.map(({ bot }) => bot),
+          );
+        const captain = yield* hire("Captain");
+        const tester = yield* hire("Tester");
+        const { task: source } = yield* enqueue(bots, { botId: captain.id, prompt: "release it" });
+        yield* dispatcher.drain;
+        const { task: waiting } = yield* bots.delegateTask({
+          targetBotId: tester.id,
+          prompt: "check the page",
+          kind: "task",
+          sourceBotId: captain.id,
+          sourceTaskId: source.id,
+          clientRequestId: "start-trouble",
+        });
+        assert.strictEqual(waiting.status, "queued");
+        assert.strictEqual(waiting.failureDetail?.message, "The account helper does not answer.");
+
+        // Each pause is as long as the trouble so far.
+        for (let tick = 0; tick < 72; tick++) {
+          yield* TestClock.adjust("5 seconds");
+          yield* dispatcher.drain;
+        }
+        assert.strictEqual(tries, 8);
+        const [failed] = (yield* bots.listTasks({ botId: tester.id })).tasks;
+        assert.deepInclude(failed, {
+          status: "failed",
+          outcome: "failed",
+          threadId: null,
+          startedAt: null,
+        });
+
+        const report = (yield* bots.listTasks({ botId: captain.id })).tasks.at(-1);
+        assert.strictEqual(report?.reportForTaskId, waiting.id);
+        assert.include(report?.prompt, "Tester could not start the work you delegated.");
+        assert.include(report?.prompt, "Reason: The account helper does not answer.");
+        const rules = yield* taskInputs.forMessage(
+          BotTaskInputs.botTaskMessageId(report?.id ?? waiting.id, ""),
+        );
+        assert.include(rules, "Tester never got to start");
+      }).pipe(Effect.provide(layer));
+    }).pipe(Effect.provide(NodeServices.layer)),
 );
 
 it.effect("a bot without an override launches with the project default model", () =>
@@ -989,12 +1249,14 @@ it.effect(
       const agentPlan =
         "1. Inspect the bot queue\n2. Implement the approved change\n3. Run focused tests";
       const editedPlan = `${agentPlan}\n4. Report any deviation`;
+      let isDown = false;
       const layer = makeTestLayer({
         baseDir,
         finishRuns,
         launches,
         sends,
         terminalStatus: "completed",
+        refusal: () => (isDown ? new ProviderPoolError({ detail: "No answer." }) : undefined),
         replyTextForRun: (runId) =>
           runId === firstRunId
             ? agentPlan
@@ -1068,7 +1330,12 @@ it.effect(
         assert.strictEqual(tasks[0]?.plan, agentPlan);
         assert.strictEqual((yield* Ref.get(sends)).length, 0);
 
+        // Approved work that could not start at first is carried out, not planned once more.
+        isDown = true;
         yield* bots.approveTask({ id: first.task.id, plan: editedPlan });
+        assert.strictEqual((yield* Ref.get(sends)).length, 0);
+        isDown = false;
+        yield* dispatcher.wake(bot.id);
         const sentAfterApproval = yield* Ref.get(sends);
         assert.strictEqual(sentAfterApproval.length, 1);
         assert.strictEqual(sentAfterApproval[0]?.messageId.endsWith(":execute"), true);
@@ -1213,6 +1480,23 @@ it.effect("the preamble ranks what a bot keeps and speaks to whoever reads the a
     // A question it cannot answer climbs to whoever assigned the work, and so does the result.
     assert.include(report, "so that it reaches Chief");
     assert.include(report, "the summary of your receipt goes back to Chief as the result");
+
+    // Failed work is looked into and handed on differently. The chief leaves doing it to others.
+    const failure = (role: Bot["role"]) =>
+      renderBotPreamble({
+        ...input,
+        bot: { ...input.bot, role },
+        provenance: {
+          kind: "report",
+          from: { name: "Worker", role: "teammate" },
+          asks: false,
+          failed: { threadId: "thread:worker" },
+        },
+      });
+    assert.include(failure("master"), "`stego_thread_read` (thread `thread:worker`)");
+    assert.include(failure("master"), "or finish it yourself");
+    assert.notInclude(failure("chief"), "or finish it yourself");
+    assert.include(failure("chief"), "Do not dig into the project yourself");
   }),
 );
 
@@ -1408,7 +1692,7 @@ it.effect("a stop while only the helpers still work cancels the task instead of 
         ),
         terminalStatus,
         replyText: "Two started.",
-        stoppedAt,
+        stoppedAt: () => stoppedAt,
       });
       return yield* Effect.gen(function* () {
         const bots = yield* BotService.BotService;
@@ -1706,6 +1990,8 @@ it.effect("a provider command runs bare, but only in the owner's own words", () 
       launches,
       sends,
       terminalStatus: "completed",
+      statusForRun: (runId) => (runId === firstRunId ? "failed" : "completed"),
+      failureForRun: (runId) => (runId === firstRunId ? brokenConnection : undefined),
       providers: [provider("codex", ["goal"]), provider("antigravity", ["goal", "logout"])],
     });
 
@@ -1775,8 +2061,10 @@ it.effect("a provider command runs bare, but only in the owner's own words", () 
       assert.include(signOutInput, "logout now");
       assert.notInclude(signOutInput, "/logout");
 
+      // Ada's command may have run before the connection broke, so nothing repeats it.
       yield* Deferred.succeed(finishRuns, undefined);
       yield* dispatcher.drain;
+      assert.strictEqual((yield* bots.listTasks({ botId: ada })).tasks[0]?.status, "failed");
     }).pipe(Effect.provide(layer));
   }).pipe(Effect.provide(NodeServices.layer)),
 );
@@ -1798,7 +2086,7 @@ it.effect("a failed turn keeps the provider's structured failure and what the bo
       replyText: "Two of the three issues are closed.",
       failureForRun: () => ({
         class: "provider_error" as const,
-        message: "MCP server `linear` closed the transport.",
+        message: "The account may not use this model.",
         code: null,
         retryable: null,
       }),
@@ -1824,21 +2112,228 @@ it.effect("a failed turn keeps the provider's structured failure and what the bo
       assert.strictEqual(tasks.length, 1);
       assert.strictEqual(tasks[0]?.status, "failed");
       assert.strictEqual(tasks[0]?.failureDetail?.class, "provider_error");
-      assert.strictEqual(
-        tasks[0]?.failureDetail?.message,
-        "MCP server `linear` closed the transport.",
-      );
+      assert.strictEqual(tasks[0]?.failureDetail?.message, "The account may not use this model.");
       assert.strictEqual(tasks[0]?.replyExcerpt, "Two of the three issues are closed.");
     }).pipe(Effect.provide(layer));
   }).pipe(Effect.provide(NodeServices.layer)),
 );
 
-const usageLimit = {
-  class: "usage_limit" as const,
-  message: "Resets at 14:00.",
-  code: null,
-  retryable: null,
-};
+it.effect("a turn cut off from outside is tried again later and later, and then reported", () =>
+  Effect.gen(function* () {
+    const baseDir = yield* makeTempBaseDir();
+    const finishRuns = yield* Deferred.make<void>();
+    const launches = yield* Ref.make<ReadonlyArray<ThreadLaunchService.ThreadLaunchInput>>([]);
+    const sends = yield* Ref.make<ReadonlyArray<ThreadManagementService.ThreadManagementSendInput>>(
+      [],
+    );
+    let isOffline = false;
+    let isHanging = false;
+    let minutesOfWork = 0;
+    let stoppedAt: DateTime.Utc | undefined;
+    const reported = yield* Deferred.make<void>();
+    yield* TestClock.setTime(DateTime.toEpochMillis(turnStartedAt));
+    const pass = (minutes: number) =>
+      Effect.forEach(Array.from({ length: minutes }), () => TestClock.adjust("1 minute"), {
+        discard: true,
+      });
+    const layer = makeTestLayer({
+      baseDir,
+      finishRuns,
+      launches,
+      sends,
+      terminalStatus: "completed",
+      statusForRun: () => (isOffline ? "failed" : "completed"),
+      failureForRun: () => (isOffline ? brokenConnection : undefined),
+      worksFor: () => ({ minutes: minutesOfWork }),
+      hangs: () => isHanging,
+      refusal: (text) => {
+        if (text.startsWith("Report:")) Deferred.doneUnsafe(reported, Exit.void);
+        return undefined;
+      },
+      replyText: "The page works.",
+      stoppedAt: () => stoppedAt,
+    });
+
+    yield* Effect.gen(function* () {
+      const bots = yield* BotService.BotService;
+      const dispatcher = yield* BotDispatcher.BotDispatcher;
+      const taskInputs = yield* BotTaskInputs.BotTaskInputStore;
+      yield* Deferred.succeed(finishRuns, undefined);
+      const hire = (name: string) =>
+        decodeCreate({ name, projectId }).pipe(
+          Effect.flatMap(bots.create),
+          Effect.map(({ bot }) => bot),
+        );
+      const last = (botId: BotId) =>
+        bots.listTasks({ botId }).pipe(Effect.map(({ tasks }) => tasks.at(-1)));
+      const triesOf = (taskId: string | undefined) =>
+        Ref.get(sends).pipe(
+          Effect.map((sent) =>
+            sent.filter(({ messageId }) => messageId.includes(`${taskId}:again:`)),
+          ),
+        );
+      const captain = yield* hire("Captain");
+      const tester = yield* hire("Tester");
+      const { task: source } = yield* enqueue(bots, { botId: captain.id, prompt: "release it" });
+      yield* dispatcher.drain;
+
+      isOffline = true;
+      const { task: asked } = yield* enqueue(bots, {
+        botId: tester.id,
+        prompt: "check the page",
+        kind: "chat",
+      });
+      yield* TestClock.adjust("55 seconds");
+      const paused = yield* last(tester.id);
+      assert.strictEqual(paused?.status, "active");
+      assert.strictEqual(paused?.failureDetail?.message, "API Error: Connection error.");
+      assert.deepStrictEqual(yield* triesOf(asked.id), []);
+
+      // It goes on in the same conversation, with the rules it works by.
+      isOffline = false;
+      yield* TestClock.adjust("5 seconds");
+      yield* dispatcher.drain;
+      assert.deepInclude(yield* last(tester.id), {
+        status: "done",
+        failureDetail: null,
+        replyExcerpt: "The page works.",
+      });
+      const [again] = yield* triesOf(asked.id);
+      assert.strictEqual(again?.threadId, threadId);
+      const rules = yield* taskInputs.forMessage(again!.messageId);
+      assert.include(rules, "check the page");
+      assert.include(rules, "Your last turn was cut short");
+
+      // The bot above hears of it after an hour in which the work got nowhere, which a turn that only
+      // hangs does not change. Until then each pause is as long as the trouble.
+      isOffline = true;
+      minutesOfWork = 20;
+      const { task: waiting } = yield* bots.delegateTask({
+        targetBotId: tester.id,
+        prompt: "check it once more",
+        kind: "task",
+        sourceBotId: captain.id,
+        sourceTaskId: source.id,
+        clientRequestId: "offline",
+      });
+      yield* pass(100);
+      assert.strictEqual((yield* last(tester.id))?.status, "active");
+      const turns = (yield* triesOf(waiting.id)).length;
+      minutesOfWork = 0;
+      yield* pass(30);
+      assert.strictEqual((yield* triesOf(waiting.id)).length, turns + 5);
+      minutesOfWork = 20;
+      isHanging = true;
+      yield* pass(100);
+      assert.deepInclude(yield* last(tester.id), { status: "failed", outcome: "failed" });
+      minutesOfWork = 0;
+      yield* Deferred.await(reported);
+      const report = yield* last(captain.id);
+      assert.strictEqual(report?.reportForTaskId, waiting.id);
+      assert.include(report?.prompt, "Tester could not finish the work you delegated.");
+      assert.include(report?.prompt, "Reason: API Error: Connection error.");
+
+      // The captain's own turn breaks as well, and only the owner waits for that one. A new message or
+      // another model makes it try at once, and Stop ends it.
+      yield* pass(90);
+      assert.strictEqual((yield* last(captain.id))?.status, "active");
+      const before = (yield* triesOf(report?.id)).length;
+      yield* enqueue(bots, { botId: captain.id, prompt: "how is it going?" });
+      yield* TestClock.adjust("5 seconds");
+      assert.strictEqual((yield* triesOf(report?.id)).length, before + 1);
+      const modelSelection = { instanceId: ProviderInstanceId.make("other"), model: "model-2" };
+      yield* bots.update({ id: captain.id, modelSelection });
+      yield* TestClock.adjust("5 seconds");
+      assert.deepStrictEqual(
+        (yield* triesOf(report?.id)).slice(before + 1).map((sent) => sent.modelSelection),
+        [modelSelection],
+      );
+      yield* TestClock.adjust("2 seconds");
+      stoppedAt = yield* DateTime.now;
+      isOffline = false;
+      yield* TestClock.adjust("3 seconds");
+      yield* dispatcher.drain;
+      assert.deepStrictEqual(
+        (yield* bots.listTasks({ botId: captain.id })).tasks.slice(1).map(({ status }) => status),
+        ["cancelled", "done"],
+      );
+
+      // An archived bot starts nothing more.
+      isOffline = true;
+      const { task: left } = yield* enqueue(bots, { botId: tester.id, prompt: "check the menu" });
+      yield* TestClock.adjust("30 seconds");
+      assert.strictEqual((yield* last(tester.id))?.status, "active");
+      yield* bots.update({ id: tester.id, archived: true });
+      yield* TestClock.adjust("5 seconds");
+      yield* dispatcher.drain;
+      assert.strictEqual((yield* last(tester.id))?.status, "failed");
+      assert.deepStrictEqual(yield* triesOf(left.id), []);
+    }).pipe(Effect.provide(layer));
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect.each([
+  ["for usage", usageLimit],
+  ["after a broken connection", brokenConnection],
+] as const)("a bot that waits %s goes on at once on another model its owner picks", ([, failure]) =>
+  Effect.gen(function* () {
+    const finishRuns = yield* Deferred.make<void>();
+    const sends = yield* Ref.make<ReadonlyArray<ThreadManagementService.ThreadManagementSendInput>>(
+      [],
+    );
+    let works = false;
+    const layer = makeTestLayer({
+      baseDir: yield* makeTempBaseDir(),
+      finishRuns,
+      launches: yield* Ref.make<ReadonlyArray<ThreadLaunchService.ThreadLaunchInput>>([]),
+      sends,
+      terminalStatus: "completed",
+      statusForRun: () => (works ? "completed" : "failed"),
+      failureForRun: () => (works ? undefined : failure),
+      worksFor: () => (works ? "1 minute" : 0),
+      replyText: "It is tidy.",
+      continuation: ({ whileWaiting = Effect.never }) =>
+        works || failure !== usageLimit ? Effect.undefined : Effect.as(whileWaiting, undefined),
+    });
+
+    yield* Effect.gen(function* () {
+      const bots = yield* BotService.BotService;
+      const dispatcher = yield* BotDispatcher.BotDispatcher;
+      const bot = (yield* bots.create(yield* decodeCreate({ name: "Ada", projectId }))).bot;
+      const [second, third] = ["model-2", "model-3"].map((model) => ({
+        instanceId: ProviderInstanceId.make("other"),
+        model,
+      }));
+      const state = Effect.gen(function* () {
+        const [task] = (yield* bots.listTasks({ botId: bot.id })).tasks;
+        return {
+          status: task?.status,
+          failure: task?.failureDetail?.message,
+          tries: (yield* Ref.get(sends)).map(({ modelSelection }) => modelSelection),
+        };
+      });
+      yield* enqueue(bots, { botId: bot.id, prompt: "tidy up", kind: "chat" });
+      yield* Deferred.succeed(finishRuns, undefined);
+      yield* TestClock.adjust("10 seconds");
+      const waiting = { status: "active" as const, failure: failure.message };
+      assert.deepStrictEqual(yield* state, { ...waiting, tries: [] });
+
+      // That one gets no further either, and one choice is one try.
+      yield* bots.update({ id: bot.id, modelSelection: second });
+      yield* TestClock.adjust("30 seconds");
+      assert.deepStrictEqual(yield* state, { ...waiting, tries: [second] });
+
+      works = true;
+      yield* bots.update({ id: bot.id, modelSelection: third });
+      yield* TestClock.adjust("30 seconds");
+      const goesOn = { failure: undefined, tries: [second, third] };
+      assert.deepStrictEqual(yield* state, { status: "active", ...goesOn });
+      yield* TestClock.adjust("2 minutes");
+      yield* dispatcher.drain;
+      assert.deepStrictEqual(yield* state, { status: "done", ...goesOn });
+    }).pipe(Effect.provide(layer));
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
 
 it.effect.each(["", ", with a helper's answer waiting behind it"])(
   "a task stopped at a usage limit ends with the turn that goes on for it%s",
@@ -1852,6 +2347,7 @@ it.effect.each(["", ", with a helper's answer waiting behind it"])(
       >([]);
       const next = RunId.make("run:other-account");
       const asked = yield* Ref.make<ReadonlyArray<object>>([]);
+      let hasRoom = false;
       const layer = makeTestLayer({
         baseDir,
         finishRuns,
@@ -1865,8 +2361,15 @@ it.effect.each(["", ", with a helper's answer waiting behind it"])(
         runs: [{ id: firstRunId, ordinal: 2, status: "failed" }],
         // The wait does not end while that answer is queued.
         ...(behind === "" ? {} : { newestRun: { id: next, ordinal: 3 } }),
-        continuation: (request) =>
-          Ref.update(asked, (current) => [...current, request]).pipe(Effect.as(next)),
+        worksFor: () => (hasRoom ? "1 minute" : 0),
+        continuation: ({ runId, taskId, threadId, whileWaiting = Effect.never }) =>
+          Ref.update(asked, (current) => [...current, { threadId, runId, taskId }]).pipe(
+            Effect.andThen(Effect.timeoutOption(whileWaiting, "1 minute")),
+            Effect.map(() => {
+              hasRoom = true;
+              return next;
+            }),
+          ),
       });
 
       yield* Effect.gen(function* () {
@@ -1874,7 +2377,16 @@ it.effect.each(["", ", with a helper's answer waiting behind it"])(
         const dispatcher = yield* BotDispatcher.BotDispatcher;
         const bot = (yield* bots.create(yield* decodeCreate({ name: "Ada", projectId }))).bot;
         const { task } = yield* enqueue(bots, { botId: bot.id, prompt: "tidy up", kind: "chat" });
+        const state = bots
+          .listTasks({ botId: bot.id })
+          .pipe(Effect.map(({ tasks }) => [tasks[0]?.status, tasks[0]?.failureDetail?.class]));
         yield* Deferred.succeed(finishRuns, undefined);
+        yield* TestClock.adjust("30 seconds");
+        assert.deepStrictEqual(yield* state, ["active", "usage_limit"]);
+        // It says what it waits for only as long as it waits.
+        yield* TestClock.adjust("1 minute");
+        assert.deepStrictEqual(yield* state, ["active", undefined]);
+        yield* TestClock.adjust("2 minutes");
         yield* dispatcher.drain;
 
         const [ended] = (yield* bots.listTasks({ botId: bot.id })).tasks;
@@ -2618,7 +3130,7 @@ it.effect("a deleted bot loses its threads, and whoever waits for its work hears
   }).pipe(Effect.provide(NodeServices.layer)),
 );
 
-it.effect("a review-gated task parks, a fresh review approves it, and the task closes done", () =>
+it.effect("a review-gated task parks, a fresh review approves it, and who waits hears of it", () =>
   Effect.gen(function* () {
     const baseDir = yield* makeTempBaseDir();
     const finishRuns = yield* Deferred.make<void>();
@@ -2642,12 +3154,13 @@ it.effect("a review-gated task parks, a fresh review approves it, and the task c
       launches,
       sends,
       terminalStatus: "completed",
-      replyTextForRun: (runId) => (runId === firstRunId ? writerReceipt : verdictReceipt),
+      replyTextForRun: (runId) => (runId === "run:launch-3" ? verdictReceipt : writerReceipt),
     });
 
     yield* Effect.gen(function* () {
       const bots = yield* BotService.BotService;
       const dispatcher = yield* BotDispatcher.BotDispatcher;
+      const captain = (yield* bots.create(yield* decodeCreate({ name: "Captain", projectId }))).bot;
       const bot = (yield* bots.create(
         yield* decodeCreate({
           name: "Ada",
@@ -2657,8 +3170,17 @@ it.effect("a review-gated task parks, a fresh review approves it, and the task c
         }),
       )).bot;
 
-      yield* enqueue(bots, { botId: bot.id, prompt: "ship the feature" });
       yield* Deferred.succeed(finishRuns, undefined);
+      const { task: source } = yield* enqueue(bots, { botId: captain.id, prompt: "release it" });
+      yield* dispatcher.drain;
+      yield* bots.delegateTask({
+        targetBotId: bot.id,
+        prompt: "ship the feature",
+        kind: "task",
+        sourceBotId: captain.id,
+        sourceTaskId: source.id,
+        clientRequestId: "reviewed",
+      });
       yield* dispatcher.drain;
 
       const tasks = (yield* bots.listTasks({ botId: bot.id })).tasks;
@@ -2671,15 +3193,17 @@ it.effect("a review-gated task parks, a fresh review approves it, and the task c
       assert.strictEqual(work.outcomeDetail?.summary, "Shipped the feature.");
       assert.strictEqual(review.reviewForTaskId, work.id);
       assert.strictEqual(review.status, "done");
+      const captainTasks = (yield* bots.listTasks({ botId: captain.id })).tasks;
+      assert.strictEqual(captainTasks.at(-1)?.reportForTaskId, work.id);
 
       // The review ran in its own session: the writer's thread never carried the verdict.
       const launchInputs = yield* Ref.get(launches);
-      assert.strictEqual(launchInputs.length, 2);
-      assert.strictEqual(launchInputs[0]?.modelSelection.model, "gpt-5");
-      assert.strictEqual(launchInputs[1]?.modelSelection.instanceId, "codex");
+      assert.strictEqual(launchInputs.length, 3);
       assert.strictEqual(launchInputs[1]?.modelSelection.model, "gpt-5");
+      assert.strictEqual(launchInputs[2]?.modelSelection.instanceId, "codex");
+      assert.strictEqual(launchInputs[2]?.modelSelection.model, "gpt-5");
       assert.strictEqual(review.modelSelection?.model, "gpt-5");
-      const reviewText = launchInputs[1]?.initialMessage?.text ?? "";
+      const reviewText = launchInputs[2]?.initialMessage?.text ?? "";
       assert.include(reviewText, "Review finished work you did not write");
       assert.include(reviewText, "a check the next revision must pass");
       assert.include(reviewText, "ship the feature");
@@ -2720,12 +3244,22 @@ it.effect("a round 1 verdict decides the revision after round 0 rejected it", ()
 \`\`\``;
     const firstReviewRunId = RunId.make("run:launch-2");
     const secondReviewRunId = RunId.make("run:launch-3");
+    let reviewStarts = 0;
     const layer = makeTestLayer({
       baseDir,
       finishRuns,
       launches,
       sends,
       terminalStatus: "completed",
+      // The first review finds no account with room for an hour.
+      refusal: (text) =>
+        text.startsWith("Review") && ++reviewStarts === 1
+          ? new PooldClient.PoolExhausted({
+              poolId: "used-up",
+              threadId,
+              nextAvailableAtMs: 60 * 60_000,
+            })
+          : undefined,
       replyTextForRun: (runId) => {
         if (runId === firstRunId || runId === continuedRunId) return writerReceipt;
         if (runId === firstReviewRunId) return rejectionReceipt;
@@ -2750,12 +3284,19 @@ it.effect("a round 1 verdict decides the revision after round 0 rejected it", ()
           projectId,
           reviewGate: true,
           modelSelection: { instanceId: "codex", model: "gpt-5" },
-          reviewModelSelection,
+          reviewModelSelection: { ...reviewModelSelection, poolId: "used-up" },
         }),
       )).bot;
 
       yield* enqueue(bots, { botId: bot.id, prompt: "ship the feature" });
       yield* Deferred.succeed(finishRuns, undefined);
+      yield* dispatcher.drain;
+      assert.strictEqual(
+        (yield* bots.listTasks({ botId: bot.id })).tasks.at(-1)?.failureDetail?.class,
+        "usage_limit",
+      );
+      // Reviews with another model need not wait for it.
+      yield* bots.update({ id: bot.id, reviewModelSelection });
       yield* dispatcher.drain;
 
       const tasks = (yield* bots.listTasks({ botId: bot.id })).tasks;
@@ -2805,9 +3346,9 @@ it.effect("a round 1 verdict decides the revision after round 0 rejected it", ()
   }).pipe(Effect.provide(NodeServices.layer)),
 );
 
-it.effect(
-  "a rejected review sends the task back with feedback and the round limit ends the loop",
-  () =>
+it.effect.each(["rejects it", "never starts"])(
+  "a task whose review %s goes back with feedback, and the round limit ends that",
+  (review) =>
     Effect.gen(function* () {
       const baseDir = yield* makeTempBaseDir();
       const finishRuns = yield* Deferred.make<void>();
@@ -2831,9 +3372,12 @@ it.effect(
         launches,
         sends,
         terminalStatus: "completed",
-        // Every reviewer turn rejects; only the original writing turn claims completion.
         replyTextForRun: (runId) =>
-          runId === firstRunId || runId === continuedRunId ? writerReceipt : rejectionReceipt,
+          ["run:launch-2", "run:launch-3"].includes(runId) ? rejectionReceipt : writerReceipt,
+        refusal: (text) =>
+          review === "never starts" && text.startsWith("Review")
+            ? new PooldClient.PoolExhausted({ poolId: "off", threadId, nextAvailableAtMs: null })
+            : undefined,
       });
 
       yield* Effect.gen(function* () {
@@ -2855,7 +3399,7 @@ it.effect(
         const tasks = (yield* bots.listTasks({ botId: bot.id })).tasks;
         const work = tasks.find((task) => task.kind === "task");
         assert.ok(work !== undefined);
-        // Every revision gets rejected, so the round ceiling closes the task unverified rather
+        // No revision is approved, so the round ceiling closes the task unverified rather
         // than funding an endless writer-reviewer disagreement.
         assert.strictEqual(work.status, "done");
         assert.strictEqual(work.outcome, "completed_unverified");
@@ -2869,11 +3413,16 @@ it.effect(
         );
         assert.ok(revisionInput !== undefined);
         assert.include(revisionInput, "## Review feedback");
-        assert.include(revisionInput, "The migration is missing the index the task asked for.");
+        assert.include(
+          revisionInput,
+          review === "never starts"
+            ? "ended without a verdict"
+            : "The migration is missing the index the task asked for.",
+        );
 
         const reviews = tasks.filter((task) => task.kind === "review");
         assert.strictEqual(reviews.length, 2);
-        assert.ok(reviews.every((review) => review.reviewForTaskId === work.id));
+        assert.ok(reviews.every(({ reviewForTaskId }) => reviewForTaskId === work.id));
       }).pipe(Effect.provide(layer));
     }).pipe(Effect.provide(NodeServices.layer)),
 );

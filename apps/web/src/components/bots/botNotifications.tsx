@@ -8,7 +8,7 @@ import { m } from "../../i18n/messages";
 import { getClientSettings, subscribeClientSettings } from "../../hooks/useSettings";
 import { environmentSummaries } from "../../state/presentation";
 import { serverEnvironment } from "../../state/server";
-import { openHireRequests, pendingBotRequests } from "../../state/bots";
+import { isAssigned, openHireRequests, pendingBotRequests } from "../../state/bots";
 import { environmentLiveSwarmsAtom } from "../../state/liveSwarms";
 import {
   hasDesktopNotifications,
@@ -19,7 +19,7 @@ import {
 import { isOver, liveSwarmPhase, needsOwner, type LiveSwarmPhase } from "../swarm/liveSwarm.logic";
 import { toastManager } from "../ui/toast";
 import { BotAvatar, type BotFace } from "./BotAvatar";
-import { taskTitle } from "./BotConversation.logic";
+import { isLiveTask, taskTitle } from "./BotConversation.logic";
 import { compactBotPreviewText } from "./BotStatus.logic";
 
 interface Announcement {
@@ -64,15 +64,16 @@ function swarmHeadline(phase: LiveSwarmPhase): Pick<Announcement, "face" | "tone
 }
 
 /**
- * Tells the owner once when a task or a swarm starts waiting on them, and when a swarm is over. The
- * thread coordinator cannot: threads never see bot-level approvals. Each announcement is keyed by
- * environment, bot, task and kind, and clears only when that exact request resolves.
+ * Tells the owner once when a task or a swarm starts waiting on them, when a swarm is over, and when
+ * work is out of usage or failed for good. The thread coordinator cannot: threads never see bot-level
+ * approvals, and bots see to a turn that failed themselves. Each announcement is keyed by what it is
+ * about, and clears only when that resolves.
  */
 export function startBotNotifications(registry: AtomRegistry.AtomRegistry, router: AnyRouter) {
   // identity -> dismiss handle: each approval or question is told exactly once per resolution.
   const announced = new Map<string, () => void>();
   const unsubscribes = new Map<EnvironmentId, () => void>();
-  // Swarms seen at work in here. The end of any other one is old news.
+  // Swarms and tasks seen at work in here. The end of any other one is old news.
   const seenAtWork = new Set<string>();
 
   /** The owner looks at it already: at the task, the bot's chat, or the page that tells of its swarm. */
@@ -247,6 +248,40 @@ export function startBotNotifications(registry: AtomRegistry.AtomRegistry, route
           target: { task: task.id },
           chiefId: approval ? chiefId : undefined,
         });
+      }
+      for (const task of tasks) {
+        if (isLiveTask(task) || task.status === "reviewing") seenAtWork.add(task.id);
+        const about = {
+          bot,
+          title: truncate(taskTitle(task, snapshot.tasks), 120),
+          target: { task: task.id },
+        };
+        if (isLiveTask(task) && task.failureDetail?.class === "usage_limit") {
+          // One notice for all work that waits for the same accounts.
+          const account = task.modelSelection?.poolId ?? task.modelSelection?.instanceId ?? botId;
+          due.push({
+            ...about,
+            key: [account, "limit"],
+            face: "cooldown",
+            tone: "warning",
+            headline: m(msg("Usage limit reached")),
+          });
+        }
+        // Whoever handed the work on hears of it first, and a review goes back to what it reviews.
+        if (
+          (task.status === "failed" || (task.status === "done" && task.outcome === "failed")) &&
+          task.kind !== "review" &&
+          !isAssigned(task) &&
+          seenAtWork.has(task.id)
+        ) {
+          due.push({
+            ...about,
+            key: [botId, task.id, "failed"],
+            face: "failed",
+            tone: "error",
+            headline: m(msg({ context: "bot sidebar row status" })`Failed`),
+          });
+        }
       }
     }
     settle(environmentId, "tasks", due);

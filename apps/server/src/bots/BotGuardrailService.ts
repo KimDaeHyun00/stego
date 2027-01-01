@@ -38,10 +38,12 @@ const decodeProviderFailureJsonOption = Schema.decodeUnknownOption(
 const TRIVIAL_RISK_VALUES = new Set(["none", "n/a", "na", "nil", "null", "-", "없음", "없습니다"]);
 
 const TRANSIENT_FAILURE_CODE_PATTERN =
-  /(429|rate[_-]?limit|usage[_-]?limit|quota|too[_-]?many[_-]?requests|timeout|timed[_-]?out|econn|etimedout|enotfound|network|transport|service[_-]?unavailable|bad[_-]?gateway|gateway[_-]?timeout|overloaded|upstream_5xx|auth_expired|token_expired|unauthorized)/i;
+  /(429|rate[_-]?limit|usage[_-]?limit|quota|too[_-]?many[_-]?requests|timeout|timed[_-]?out|econn|etimedout|enotfound|network|transport|service[_-]?unavailable|bad[_-]?gateway|gateway[_-]?timeout|overloaded|upstream_5xx|api_error_5\d\d)/i;
+// The owner has to sign in again, which is no lesson for the project either.
+const SIGN_IN_FAILURE_CODE_PATTERN = /(auth_expired|token_expired|unauthorized)/i;
 
 const TRANSIENT_FAILURE_MESSAGE_PATTERN =
-  /(\b429\b|\b502\b|\b503\b|\b504\b|rate[\s_-]?limit|too many requests|quota exceeded|usage limit|overloaded|temporarily unavailable|service unavailable|bad gateway|gateway timeout|econnreset|econnrefused|etimedout|enotfound|ehostunreach|eai_again|socket hang up|connection reset|connection closed|closed the transport|transport closed|network error|stream disconnected|fetch failed|request timed out|try again later)/i;
+  /(\b429\b|\b502\b|\b503\b|\b504\b|rate[\s_-]?limit|too many requests|quota exceeded|usage limit|overloaded|temporarily unavailable|service unavailable|bad gateway|gateway timeout|econnreset|econnrefused|etimedout|enotfound|ehostunreach|eai_again|socket hang up|connection reset|connection (?:was )?closed|connection error|unable to connect|internal server error|closed the transport|transport closed|network error|stream disconnected|fetch failed|request timed out|try again later)/i;
 
 const STOPWORDS = new Set([
   // Common English function words and generic prompt verbs.
@@ -298,27 +300,29 @@ export function isMeaningfulRisk(risk: string | null | undefined): risk is strin
   return !TRIVIAL_RISK_VALUES.has(normalized.toLowerCase());
 }
 
-export function isActionableFailure(failure: OrchestrationV2ProviderFailure): boolean {
+/** Whether a failure came from outside the work and goes away without anybody doing something. */
+export function isPassingFailure(failure: OrchestrationV2ProviderFailure): boolean {
   if (failure.class === "usage_limit" || failure.class === "transport_error") {
-    return false;
+    return true;
   }
   if (
     (failure.class === "provider_error" || failure.class === "unknown") &&
     failure.retryable === true
   ) {
-    return false;
+    return true;
   }
-  if (failure.code !== null && TRANSIENT_FAILURE_CODE_PATTERN.test(failure.code)) {
-    return false;
-  }
-  const normalizedMessage = normalizeText(failure.message);
-  if (normalizedMessage.length < 6) {
-    return false;
-  }
-  if (TRANSIENT_FAILURE_MESSAGE_PATTERN.test(normalizedMessage)) {
-    return false;
-  }
-  return true;
+  return (
+    (failure.code !== null && TRANSIENT_FAILURE_CODE_PATTERN.test(failure.code)) ||
+    TRANSIENT_FAILURE_MESSAGE_PATTERN.test(normalizeText(failure.message))
+  );
+}
+
+export function isActionableFailure(failure: OrchestrationV2ProviderFailure): boolean {
+  return (
+    !isPassingFailure(failure) &&
+    !(failure.code !== null && SIGN_IN_FAILURE_CODE_PATTERN.test(failure.code)) &&
+    normalizeText(failure.message).length >= 6
+  );
 }
 
 function formatFailureSummary(failure: OrchestrationV2ProviderFailure): string {
@@ -926,7 +930,8 @@ function queryProjectTaskRows(
     JOIN bots b ON b.bot_id = t.bot_id
     LEFT JOIN bot_tasks p ON p.task_id = t.review_for_task_id
     WHERE b.project_id = ${projectId}
-      AND t.status IN ('done', 'failed')
+      -- Work that never started says nothing about the project.
+      AND (t.status = 'done' OR (t.status = 'failed' AND t.started_at IS NOT NULL))
       AND t.kind IN ('task', 'review')
     ORDER BY COALESCE(t.completed_at, t.created_at) DESC, t.ordinal DESC
     LIMIT ${MAX_SCANNED_TASK_ROWS}

@@ -1069,13 +1069,16 @@ export interface ClaudeAgentSdkSubagentLookupInput {
 
 const isClaudeAgentSdkQueryRunnerError = Schema.is(ClaudeAgentSdkQueryRunnerError);
 
-const isClaudeConversationNotFound = (cause: Cause.Cause<ClaudeAgentSdkQueryRunnerError>) => {
+const isCausedBy = (cause: Cause.Cause<ClaudeAgentSdkQueryRunnerError>, tag: string) => {
   const error = Cause.squash(cause);
-  return (
-    isClaudeAgentSdkQueryRunnerError(error) &&
-    Predicate.isTagged(error.cause, "ClaudeConversationNotFoundError")
-  );
+  return isClaudeAgentSdkQueryRunnerError(error) && Predicate.isTagged(error.cause, tag);
 };
+const isClaudeConversationNotFound = (cause: Cause.Cause<ClaudeAgentSdkQueryRunnerError>) =>
+  isCausedBy(cause, "ClaudeConversationNotFoundError");
+/** Claude Code never came up, which another try does not change as it would a lost connection. */
+const isClaudeStartFailure = (cause: Cause.Cause<ClaudeAgentSdkQueryRunnerError>) =>
+  isCausedBy(cause, "ClaudeCodeStartupExitError") ||
+  isCausedBy(cause, "ClaudeCodeRootRefusalError");
 const isClaudeMcpRegistrationTimeoutError = Schema.is(ClaudeMcpRegistrationTimeoutError);
 const isProviderAdapterRuntimeRequestResponseError = Schema.is(
   ProviderAdapter.ProviderAdapterRuntimeRequestResponseError,
@@ -11663,7 +11666,10 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                     failure: makeProviderFailure({
                       cause: cause === undefined ? undefined : Cause.squash(cause),
                       ...(cause === undefined ? {} : claudeProcessExitFailure(cause)),
-                      class: "transport_error",
+                      class:
+                        cause !== undefined && isClaudeStartFailure(cause)
+                          ? "provider_error"
+                          : "transport_error",
                     }),
                   }),
             });

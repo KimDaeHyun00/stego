@@ -8,6 +8,7 @@ import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import {
   BotGuardrailService,
   extractGuardrailLessons,
+  isPassingFailure,
   layer as BotGuardrailServiceLayer,
   layerTest as BotGuardrailServiceLayerTest,
   makeBotGuardrailService,
@@ -191,6 +192,21 @@ it.effect(
       assert.strictEqual(lessons[0]?.contextText, "Add SQLite index to bot_tasks migration");
       assert.include(lessons[1]?.summary ?? "", "Windows redirect URI casing");
       assert.include(lessons[4]?.summary ?? "", "typecheck_failed:");
+
+      // No lesson either, but waiting does not sign the account in again.
+      const signedOut = {
+        class: "provider_error",
+        code: "token_expired",
+        message: "Sign in again to go on.",
+        retryable: null,
+      } as const;
+      assert.isFalse(isPassingFailure(signedOut));
+      assert.deepStrictEqual(
+        extractGuardrailLessons([
+          makeRow({ status: "failed", failure_detail: JSON.stringify(signedOut) }),
+        ]),
+        [],
+      );
     }),
 );
 
@@ -542,6 +558,26 @@ it.effect(
             summary: "Webhook signature verification skipped HMAC timingSafeEqual.",
             verification: null,
             remainingRisks: null,
+          }),
+          created_at: NOW_ISO,
+          completed_at: NOW_ISO,
+        })}
+      `;
+        // Work that never started says nothing about the project.
+        yield* sql`
+        INSERT INTO bot_tasks ${sql.insert({
+          task_id: "bot-task:never-started",
+          bot_id: "bot:live",
+          ordinal: 2,
+          prompt: "Fix webhook signature verification",
+          status: "failed",
+          thread_id: null,
+          outcome: "failed",
+          failure_detail: JSON.stringify({
+            class: "validation_error",
+            code: "task_not_started",
+            message: "No account for the webhook signature work is switched on.",
+            retryable: false,
           }),
           created_at: NOW_ISO,
           completed_at: NOW_ISO,

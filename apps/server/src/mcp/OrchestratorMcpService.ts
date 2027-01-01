@@ -3024,6 +3024,7 @@ const make = Effect.gen(function* () {
             turn.status === "done" || turn.status === "failed" || turn.status === "cancelled";
           const summary =
             turn.outcomeDetail?.summary ??
+            turn.failureDetail?.message ??
             (turn.kind === "chat" && turn.status === "done" ? (turn.replyExcerpt ?? null) : null);
           return {
             taskId: task.id,
@@ -3033,7 +3034,8 @@ const make = Effect.gen(function* () {
             promptExcerpt:
               task.prompt.length <= 120 ? task.prompt : `${task.prompt.slice(0, 120)}…`,
             status: turn.status,
-            outcomeSummary: terminal ? summary : null,
+            // Work that waits says what for.
+            outcomeSummary: terminal || turn.failureDetail !== null ? summary : null,
             reportPending: !terminal || !reportedIds.has(turn.id),
           };
         }),

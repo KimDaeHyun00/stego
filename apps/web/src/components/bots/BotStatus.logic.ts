@@ -1,6 +1,6 @@
 import type { BotActivity } from "~/state/bots";
 
-type BotRowStatusKind = "approval" | "answer" | "stuck" | "working" | "idle";
+type BotRowStatusKind = "approval" | "answer" | "stuck" | "working" | "paused" | "idle";
 
 /** The bot does not go on before its owner did something. */
 export const waitsForOwner = (status: BotRowStatusKind) =>
@@ -39,6 +39,9 @@ export function classifyBotStatus(activity: BotActivity | undefined): BotRowStat
     swarm === "asking";
   if (answerNeeded) return "answer";
   if (swarm === "stalled") return "stuck";
-  if (activity?.working === true) return "working";
-  return "idle";
+  if (activity?.working !== true) return "idle";
+  // Something holds its work up, and it goes on by itself. A swarm it leads works meanwhile.
+  return swarm === undefined && (activity.current?.failureDetail ?? null) !== null
+    ? "paused"
+    : "working";
 }

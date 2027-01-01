@@ -1,13 +1,11 @@
 import { useAtomValue } from "@effect/atom-react";
 import { deriveThreadActivityRun } from "@stego-dev/client-runtime/state/thread-execution";
 import { isOrchestrationV2WorkActive } from "@stego-dev/contracts";
-import { latestRootProviderFailure } from "@stego-dev/shared/orchestrationV2ThreadError";
 import { sentMessageFromToolItem } from "@stego-dev/shared/toolOutput";
 import type { BotTask, EnvironmentId, ScopedThreadRef } from "@stego-dev/contracts";
 import { msg, part, plural, useGT, useMessages } from "gt-react";
 import { ChevronRightIcon } from "lucide-react";
 
-import { useClientSettings } from "~/hooks/useSettings";
 import type { MessageResolver } from "~/i18n/messages";
 import { tickTextContent } from "~/lib/tickTextContent";
 import { cn } from "~/lib/utils";
@@ -16,7 +14,6 @@ import { deriveTimelineEntriesFromVisibleTurnItems } from "~/session-logic";
 import { isActiveRunStatus } from "~/state/bots";
 import { useQuietThreadProjection, useTimelineVisibleTurnItems } from "~/state/entities";
 import { serverEnvironment } from "~/state/server";
-import { formatUpcomingTimestamp } from "~/timestampFormat";
 import { DotMatrix } from "../DotMatrix";
 import { claudeLimitNotice } from "../chat/claudeLimitNotice";
 import type { DotMatrixMark } from "../dotMatrix.logic";
@@ -24,6 +21,7 @@ import type { WorkEntryIconName } from "../chat/TimelineToolActivityIcon";
 import { workEntryIconName } from "../chat/TimelineWorkEntryRow.logic";
 import { formatWorkingTimerNow } from "../chat/TimelineWorkGroupRows.logic";
 import { isPlanningRun, taskHelpers, taskRuns } from "./BotConversation.logic";
+import { useBotWaitText } from "./BotFailure";
 import { BotLiveText } from "./BotLiveText";
 import { botDoingLabel } from "./BotWorkSteps.logic";
 
@@ -114,7 +112,7 @@ export function useBotLiveTurn(
   const providers = useAtomValue(
     serverEnvironment.configValueAtom(threadRef?.environmentId ?? null),
   )?.providers;
-  const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
+  const waitText = useBotWaitText(task);
   const planning = task?.status === "planning";
   // Once a plan is approved its words live on the plan card, so the reply starts from the work.
   const runs =
@@ -138,6 +136,8 @@ export function useBotLiveTurn(
     lastText?.type === "assistant_message"
       ? { textItemId: lastText.id, rowText: lastText.text, sent }
       : { textItemId: undefined, rowText: "", sent };
+  if (waitText !== null)
+    return { phase: "waiting", step: { label: waitText, mark: "paused" }, ...reply };
   if (runs.at(-1)?.status === "waiting") return { phase: "waiting", step: null, ...reply };
   const current = runs.at(-1);
   if (current?.status === "running" && last?.item.runId === current.id) {
@@ -159,25 +159,6 @@ export function useBotLiveTurn(
       },
     )}`;
     return { phase: "waiting", step: { label, mark: "team" }, ...reply };
-  }
-  // The work goes on by itself: on another account once one has room, or on its own at the reset.
-  const limit = latestRootProviderFailure(
-    current ?? null,
-    own.map(({ item }) => item),
-  );
-  if (limit?.class === "usage_limit") {
-    const time = formatUpcomingTimestamp(
-      limit.resetAt ?? "",
-      timestampFormat,
-      undefined,
-      undefined,
-      messages,
-    );
-    const label =
-      time === ""
-        ? gt`Out of usage. I'll go on as soon as there is room`
-        : gt`Out of usage. I'll go on by ${{ time }}`;
-    return { phase: "waiting", step: { label, mark: "paused" }, ...reply };
   }
   // A finished message stays "writing" until something follows it or the turn settles, so the end
   // of a reply never flashes a thinking line.

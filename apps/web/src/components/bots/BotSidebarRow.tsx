@@ -150,16 +150,12 @@ export function BotSidebarRow({
   const latest = activity?.latest ?? null;
   const failed = status === "idle" && latest?.status === "failed";
   const reply = compactBotPreviewText(latest?.replyExcerpt ?? latest?.outcomeDetail?.summary);
-  // What the row is about right now, which is not always the newest thing in line.
-  const runningTask = () => {
-    const own = allTasks.filter((task) => task.botId === bot.id);
-    return (
-      own.find((task) => task.status === "active" || task.status === "planning") ??
-      own.find((task) => task.status === "queued") ??
-      null
-    );
-  };
-  const subject = attention ? (activity?.pending ?? null) : working ? runningTask() : latest;
+  const paused = status === "paused";
+  const subject = attention
+    ? (activity?.pending ?? null)
+    : working || paused
+      ? (activity?.current ?? null)
+      : latest;
   const swarm = activity?.swarm ?? null;
   const subjectText =
     subject !== null
@@ -246,7 +242,7 @@ export function BotSidebarRow({
             <BotStatusMark status={status === "idle" ? "failed" : status} />
           ) : null}
           <span className={cn("min-w-0 flex-1 truncate", showUnread && "text-sidebar-foreground")}>
-            {attention || failed ? (
+            {attention || failed || paused ? (
               <>
                 <span
                   className={
@@ -254,7 +250,9 @@ export function BotSidebarRow({
                       ? "text-warning-foreground"
                       : failed
                         ? "text-error-foreground"
-                        : "text-info-foreground"
+                        : paused
+                          ? undefined
+                          : "text-info-foreground"
                   }
                 >
                   {statusText}

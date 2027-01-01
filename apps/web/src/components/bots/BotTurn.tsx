@@ -31,7 +31,13 @@ import { BotMarkdown } from "./BotFiles";
 import { BotHelpers } from "./BotHelpers";
 import { BotLiveText } from "./BotLiveText";
 import { BotLiveActivity, useBotLiveTurn } from "./BotLiveTurn";
-import { BotTurnFrame, MessageAction, MessageActions, arriveClassName } from "./BotMessage";
+import {
+  BotTurnFrame,
+  FoldingText,
+  MessageAction,
+  MessageActions,
+  arriveClassName,
+} from "./BotMessage";
 import { BotRequestCards } from "./BotRequestCards";
 import { BotLegacyReviewCard, BotReviewCard } from "./BotReviewCard";
 import { BotTurnReceipt } from "./BotTurnReceipt";
@@ -154,6 +160,11 @@ export function BotTurn({
   const streamed = useAssistantMessageText(threadRef, turn.textItemId);
   const failure = useBotFailureText(task);
   const verificationUrl = task.failureDetail?.verificationUrl;
+  // The engine's own words on what holds the work up, where the line above does not say it all.
+  const trouble =
+    live && task.failureDetail !== null && task.failureDetail.class !== "usage_limit"
+      ? task.failureDetail.message
+      : null;
   // A planning turn streams its plan in the agent's own markup; the card shows it once it is whole.
   const text = !live
     ? settledReplyText(task)
@@ -262,6 +273,11 @@ export function BotTurn({
           {stop}
         </div>
       ) : null}
+      {trouble === null ? null : (
+        <div className="-mt-1 max-w-2xl min-w-0 ps-6 text-xs leading-5 text-muted-foreground">
+          <FoldingText text={trouble} />
+        </div>
+      )}
       {learned === null ? null : (
         // Beside the copy button, which hangs below the reply.
         <div className={cn("max-w-full min-w-0", copies && "-mt-1 ps-6")}>{learned}</div>

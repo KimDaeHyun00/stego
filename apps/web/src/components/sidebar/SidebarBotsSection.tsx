@@ -17,7 +17,7 @@ import { useEnvironmentQuery } from "~/state/query";
 import { serverEnvironment } from "~/state/server";
 import { BotAvatar } from "../bots/BotAvatar";
 import { BotSidebarRow } from "../bots/BotSidebarRow";
-import { classifyBotStatus } from "../bots/BotStatus.logic";
+import { classifyBotStatus, waitsForOwner } from "../bots/BotStatus.logic";
 import { inTreeOrder } from "../bots/botTree";
 import { CreateBotDialog } from "../bots/CreateBotDialog";
 import { useBotMenu } from "../bots/useBotMenu";
@@ -31,7 +31,7 @@ import { SidebarBotFaces, type SidebarTeammate } from "./SidebarBotFaces";
 export const SIDEBAR_BOTS_EXPANDED_KEY = "t3code:sidebar:bots-expanded";
 const BUSY_ROW_LIMIT = 5;
 
-const statusRank = { approval: 0, answer: 1, stuck: 2, idle: 3, working: 4 } as const;
+const statusRank = { approval: 0, answer: 1, stuck: 2, idle: 3, working: 4, paused: 5 } as const;
 
 const countClassName =
   "inline-flex h-4 shrink-0 items-center gap-1 text-xs leading-none tabular-nums transition-opacity duration-300 starting:opacity-0 motion-reduce:transition-none";
@@ -74,7 +74,7 @@ export function SidebarBotsSection() {
   });
   const busy = team.filter(({ status }) => status !== "idle");
   const workingCount = busy.filter(({ status }) => status === "working").length;
-  const waitingCount = busy.length - workingCount;
+  const waitingCount = busy.filter(({ status }) => waitsForOwner(status)).length;
   const rows = team
     .filter(({ status, unread }) => status !== "idle" || unread > 0)
     .toSorted((a, b) => statusRank[a.status] - statusRank[b.status])

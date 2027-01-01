@@ -8,6 +8,7 @@ import {
 } from "@stego-dev/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
+import { classifyBotStatus, waitsForOwner } from "../components/bots/BotStatus.logic";
 import {
   botActivity,
   botComposerDraftKey,
@@ -172,6 +173,19 @@ describe("botActivity pending", () => {
     const next = task({ ordinal: 2, status: "queued" });
     expect(botActivity([finished, next]).working).toBe(true);
     expect(botActivity([finished]).working).toBe(false);
+  });
+
+  it("is paused, without needing its owner, while its work waits for something to pass", () => {
+    const failureDetail = { class: "usage_limit" } as BotTask["failureDetail"];
+    const held = task({ ordinal: 1, status: "queued", failureDetail });
+    const next = task({ ordinal: 2, status: "queued" });
+    const status = classifyBotStatus(botActivity([held, next]));
+    expect(status).toBe("paused");
+    expect(waitsForOwner(status)).toBe(false);
+    // What the bot is on counts, not what failed before it or what stands behind it.
+    const working = task({ ordinal: 2, status: "active" });
+    const failed = task({ ordinal: 1, status: "failed", failureDetail });
+    expect(classifyBotStatus(botActivity([failed, working]))).toBe("working");
   });
 
   it("surfaces approval waits from standalone look-around scan shells even with no tasks", () => {

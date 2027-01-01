@@ -87,7 +87,11 @@ The last part decides how the bot sounds in its chat. A bot without one talks li
 
 While a bot works, its chat says in plain words what it is doing, such as **Reading files** or **Running a command**. Select that line to see every command, file, and tool. Once a task has ended, or a reply has failed or been stopped, **View work** shows them.
 
-When every account is used up, the bot says so and goes on by itself as soon as one has room. You do not have to do anything.
+When every account is used up, the bot says so and goes on by itself as soon as one has room. Work that has not started yet waits in the same way. You do not have to do anything.
+
+When the connection breaks or the AI service has a fault, the bot says so and tries again by itself, first after a minute and then less often. **Stop** ends that. If you pick another AI for the bot, it goes on with that one at once.
+
+When a bot fails at work another bot gave it, that bot hears why. It looks for the cause, then hands the work on in another way or finishes it itself. What it cannot solve, it reports to whoever gave it the work, up to you. With notifications on, you are told once when work you gave a bot has failed.
 
 When a bot could not finish, it says why in its own words. If the message of its AI service tells you more, it stands below in small print. If Google asks you to verify your account, **Verify Google account** opens the page for it. **Done, not checked** means that the work is finished but its result has not been tested.
 

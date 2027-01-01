@@ -43,10 +43,14 @@ export type BotConversationModel = {
   readonly starting: BotTask | null;
 };
 
-/** The states that hold the bot's single slot; a queued task behind one of them has to wait. */
+/** What holds the bot's single slot; a queued task behind it has to wait. */
 function occupiesBot(task: BotTask): boolean {
   return (
-    task.status === "planning" || task.status === "active" || task.status === "awaiting_approval"
+    task.status === "planning" ||
+    task.status === "active" ||
+    task.status === "awaiting_approval" ||
+    // A review has its place beside the work it is about, also when it is the one in front.
+    (task.kind === "review" && task.status === "queued" && task.failureDetail !== null)
   );
 }
 

@@ -5,10 +5,23 @@ import type { ReactNode } from "react";
 import { cn } from "~/lib/utils";
 import { DotMatrix } from "../DotMatrix";
 import type { DotMatrixMark } from "../dotMatrix.logic";
-import { BotFailureText, useBotFailureText, VerifyAccountButton } from "./BotFailure";
+import {
+  BotFailureText,
+  useBotFailureText,
+  useBotWaitText,
+  VerifyAccountButton,
+} from "./BotFailure";
 import { arriveClassName } from "./BotMessage";
 
-type ReviewTone = "queued" | "unverified" | "live" | "passed" | "sent-back" | "failed" | "stopped";
+type ReviewTone =
+  | "queued"
+  | "unverified"
+  | "live"
+  | "paused"
+  | "passed"
+  | "sent-back"
+  | "failed"
+  | "stopped";
 
 function useReviewStatus(review: BotTask): { readonly label: string; readonly tone: ReviewTone } {
   const gt = useGT();
@@ -37,6 +50,7 @@ const marks: Record<ReviewTone, DotMatrixMark> = {
   queued: "queued",
   unverified: "done",
   live: "scanning",
+  paused: "paused",
   passed: "done",
   "sent-back": "problem",
   failed: "failed",
@@ -103,6 +117,7 @@ export function BotReviewCard({
   const gt = useGT();
   const status = useReviewStatus(review);
   const failure = useBotFailureText(review);
+  const waitText = useBotWaitText(review);
   const verificationUrl = review.failureDetail?.verificationUrl;
   return (
     <ReviewFrame
@@ -110,9 +125,11 @@ export function BotReviewCard({
       data-bot-review-task-id={review.id}
       round={String(review.reviewRound + 1)}
       label={status.label}
-      tone={status.tone}
+      tone={waitText === null ? status.tone : "paused"}
     >
-      {review.outcomeDetail !== null ? (
+      {waitText !== null ? (
+        <p className="leading-5 text-muted-foreground">{waitText}</p>
+      ) : review.outcomeDetail !== null ? (
         <>
           <p className="leading-5 whitespace-pre-wrap wrap-anywhere text-foreground/90">
             {review.outcomeDetail.summary}

@@ -1364,7 +1364,7 @@ export const OrchestratorMcpBotTaskSummary = Schema.Struct({
   ordinal: Schema.Int,
   promptExcerpt: Schema.String,
   status: BotTaskStatus,
-  /** The receipt summary once the task is done; null while it runs or when it produced none. */
+  /** The receipt summary or the failure once it ended, or what the work waits to get past. */
   outcomeSummary: Schema.NullOr(Schema.String),
   /** True until its result has reached you, also while the bot waits for work it handed on. */
   reportPending: Schema.Boolean,

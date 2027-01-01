@@ -18,6 +18,7 @@ import {
 } from "@stego-dev/contracts";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
@@ -714,10 +715,13 @@ describe("going on with any other account", () => {
   );
 
   const taskId = BotTaskId.make("task:1");
-  const waitWithTask = (recovery: UsageLimitRecoveryWorker.UsageLimitRecovery["Service"]) => {
+  const waitWithTask = (
+    recovery: UsageLimitRecoveryWorker.UsageLimitRecovery["Service"],
+    whileWaiting: Effect.Effect<unknown> = Effect.never,
+  ) => {
     const { id: threadId, latestRunId } = limited();
     return recovery
-      .continuation({ threadId, runId: latestRunId!, taskId })
+      .continuation({ threadId, runId: latestRunId!, taskId, whileWaiting })
       .pipe(Effect.orDie, Effect.forkChild);
   };
 
@@ -733,7 +737,7 @@ describe("going on with any other account", () => {
       },
       ({ hiddenInputs, recovery, sent }) =>
         Effect.gen(function* () {
-          const waiting = yield* waitWithTask(recovery);
+          const waiting = yield* waitWithTask(recovery, Effect.die("It never had to wait."));
           assert.equal(wentTo(yield* Queue.take(sent))?.instanceId, "claudeAgent");
           assert.deepEqual(
             [...hiddenInputs.values()].map((hidden) => hidden.taskId),
@@ -773,6 +777,25 @@ describe("going on with any other account", () => {
             assert.equal(yield* Fiber.join(waiting), "run:next");
           }),
       ),
+  );
+
+  it.effect("a wait ends early once there is another way on", () =>
+    run(
+      {
+        thread: limited({ continuedBy: "bot" }),
+        accounts: [account("codex", 100)],
+      },
+      ({ recovery, sent }) =>
+        Effect.gen(function* () {
+          const otherWay = yield* Deferred.make<void>();
+          const waiting = yield* waitWithTask(recovery, Deferred.await(otherWay));
+          yield* TestClock.adjust("10 minutes");
+          assert.isUndefined(waiting.pollUnsafe());
+          yield* Deferred.succeed(otherWay, undefined);
+          assert.isUndefined(yield* Fiber.join(waiting));
+          assert.equal(yield* Queue.size(sent), 0);
+        }),
+    ),
   );
 
   it.effect("follows a chain of single accounts, and nothing else, when the user made one", () =>

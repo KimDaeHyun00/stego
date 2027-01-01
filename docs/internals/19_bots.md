@@ -28,6 +28,10 @@ accepts and whom a bot sees in its roster, so an agent is never told of a bot it
 - The assigner hears the result once: from the last turn of the assignment, when nothing it handed on is
   outstanding. A turn that ends with `needs_input` is reported at once, so a question climbs level by
   level until somebody can answer it.
+- A failed result brings its reason, what the turn was about and what the bot had said so far
+  (`renderReportPrompt`). `failedWorkInstructions` in `botPreamble` asks the assigner to find the cause, to
+  hand the work on in a way that avoids it, and to report up only when it cannot. The master does not dig
+  into a project for that, because its owner has to be able to reach it.
 - A proposal for new bots does not climb. Its owner already sees it as a card, and the assignment counts
   as outstanding until the card is answered. Making that one bot by hand answers it too. A "yes" in words
   answers it through `approve`, and then no turn is queued if the owner said it in the conversation that
@@ -64,6 +68,30 @@ the task's own turn, which it gets when that turn never began or was rolled back
 - A run that a finished helper wakes belongs to the task of the run that asked for the help: `taskRuns`
   follows `delegatedCompletion.parentRunId` of the message that started it, so pass it the messages of
   the same projection.
+
+## Work that cannot start or breaks off
+
+A live task with a `failureDetail` waits and goes on by itself. Every screen and `bot_tasks` read it that
+way, so write one to a live task only for that.
+
+- `whyNotStarted` in `BotDispatcher` tells refused starts apart. One that can pass puts the task back in
+  line: for as long as it takes when every account of its pool is used up, otherwise for three minutes. A
+  standing refusal fails the task at once. `started_at` is null on a failed task that never began.
+- The task sends the same command again, so `Orchestrator` records no rejected receipt when the pool
+  refuses. With one, that message could never be sent.
+- `tryAgain` repeats a turn cut off from outside (`isPassingFailure`, such as a lost connection) with the
+  same rules and `CONTINUE_PROMPT`: after one minute, then after as long as the trouble has lasted, at most
+  an hour. A bot that waits for the work hears of it after an hour, because it may know another way. Where
+  only the owner waits, it goes on for a day. A turn that got something done after a quarter of an hour
+  starts that count anew. One that only hung for so long does not.
+- A review follows the same rules, with the model of its own setting. `settleOwed` runs after every start
+  that failed and every turn that ended, verdicts before reports. Work left in `reviewing`, or closed there
+  without a report, stands until some other bot happens to wake.
+- Stop ends the wait. A new message, or another model picked for the bot, ends the pause. A provider's own
+  command is not sent twice.
+- A broken try is no ending, so `ThreadNotificationCoordinator` is quiet about failed and limited turns of
+  a bot's thread. `botNotifications` tells the owner once per account without room, and once about failed
+  work that no bot above hears of.
 
 ## The master has one thread
 

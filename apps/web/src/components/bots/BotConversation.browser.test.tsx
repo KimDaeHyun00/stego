@@ -455,6 +455,7 @@ describe("BotConversation review rendering", () => {
         retryable: null,
       },
     } satisfies Record<string, BotTask["failureDetail"]>;
+    const waiting = { status: "queued", startedAt: null, completedAt: null } as const;
     const checked = makeTask({ id: BotTaskId.make("checked"), ordinal: 4 });
     await using screen = await mountConversation([
       ...Object.entries(failures).map(([id, failureDetail], index) =>
@@ -469,7 +470,30 @@ describe("BotConversation review rendering", () => {
         status: "failed",
         failureDetail: failures.unverified,
       }),
+      makeTask({
+        ...waiting,
+        id: BotTaskId.make("cut-off"),
+        ordinal: 6,
+        failureDetail: { ...failures.refused, class: "provider_error", message: "No connection." },
+      }),
+      makeTask({
+        ...waiting,
+        id: BotTaskId.make("full"),
+        ordinal: 7,
+        kind: "review",
+        reviewForTaskId: checked.id,
+        reviewRound: 1,
+        failureDetail: failures.limited,
+      }),
     ]);
+
+    // Work under way goes on by itself, so it says what it waits for and not that it failed.
+    const textOf = (attribute: string) =>
+      screen.container.querySelector(`[data-bot-${attribute}]`)?.textContent;
+    expect(textOf('task-id="cut-off"')).toContain("I'll try again by myself");
+    expect(textOf('task-id="cut-off"')).toContain("No connection.");
+    expect(textOf('review-task-id="full"')).toContain("I'll go on as soon as there is room");
+    expect(textOf('review-task-id="full"')).not.toContain("rate_limit_error");
 
     const limited = screen.container.querySelector('[data-bot-task-id="limited"]')?.textContent;
     expect(limited).toMatch(/I can go on after .*\d:\d\d/);

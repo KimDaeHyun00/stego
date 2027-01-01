@@ -18,7 +18,6 @@ import {
   type OrchestrationV2Run,
   type RunId,
   ThreadId,
-  WorkRulesError,
   clampManagedRuntimeMode,
   isOrchestrationV2WorkActive,
 } from "@stego-dev/contracts";
@@ -30,7 +29,12 @@ import { resolveBotModelSelection } from "./botModelSelection.ts";
 import { botProse } from "./botProse.ts";
 import { botReaches } from "./botReach.ts";
 import * as HostProcess from "@stego-dev/shared/HostProcess";
-import { usageLimitBlockedRun } from "@stego-dev/shared/orchestrationV2ThreadError";
+import { makeProviderFailure } from "@stego-dev/provider-core/server/failure";
+import { modelSelectionsEqual } from "@stego-dev/shared/model";
+import {
+  latestRootProviderFailure,
+  usageLimitBlockedRun,
+} from "@stego-dev/shared/orchestrationV2ThreadError";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -39,10 +43,12 @@ import * as Exit from "effect/Exit";
 import * as FiberSet from "effect/FiberSet";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Predicate from "effect/Predicate";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Semaphore from "effect/Semaphore";
+import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as NodeSqliteClient from "@stego-dev/shared/nodeSqliteClient";
@@ -50,14 +56,19 @@ import { isNativeBotCommand, opensWithCommand } from "@stego-dev/shared/stegoCom
 import { replyWithSentMessages, sentMessageFromToolItem } from "@stego-dev/shared/toolOutput";
 import * as CompletionReceipts from "../harness/CompletionReceipts.ts";
 import * as PlanArtifacts from "../harness/PlanArtifacts.ts";
+import * as PooldClient from "../pool/PooldClient.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
+import * as Scheduler from "../scheduling/Scheduler.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as AppliedWorkRules from "../workRules/AppliedWorkRules.ts";
 import { quoteSlashCommands } from "../orchestration-v2/ContextHandoffDelivery.ts";
+import { UNKNOWN_RESET_RETRY_MS } from "../orchestration-v2/ProjectionStore.ts";
+import { CONTINUE_PROMPT } from "../orchestration-v2/RestartContinuation.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as UsageLimitRecoveryWorker from "../orchestration-v2/UsageLimitRecoveryWorker.ts";
+import { userFacingDispatchErrorMessage } from "../orchestration-v2/UserFacingErrors.ts";
 import {
   renderBotPreamble,
   type BotPreambleGuardrailNote,
@@ -65,7 +76,11 @@ import {
   type BotPreambleTeammate,
   type BotTaskProvenance,
 } from "./botPreamble.ts";
-import { BotGuardrailService, makeBotGuardrailService } from "./BotGuardrailService.ts";
+import {
+  BotGuardrailService,
+  isPassingFailure,
+  makeBotGuardrailService,
+} from "./BotGuardrailService.ts";
 import * as BotKnowledge from "./BotKnowledge.ts";
 import * as BotTaskInputs from "./BotTaskInputs.ts";
 import * as LiveSwarmStore from "../swarm/LiveSwarmStore.ts";
@@ -76,6 +91,19 @@ import { OWNER_TASK_CONDITION } from "./ownerTask.ts";
 // What waits in the thread's queue can need someone to move it on, such as a helper's result behind
 // a turn that stopped at a usage limit. Each slice ends with a look at that.
 const WATCH_SLICE_MS = 60_000;
+// A start in trouble is tried again this long, each time after as long again. Then whoever waits for
+// the work hears why. One that only waits for an account with room has no such end.
+const START_TROUBLE_MS = 3 * 60_000;
+const MIN_START_PAUSE_MS = 5_000;
+// A turn cut off from outside, such as by a lost connection, is tried again in the same way. A bot
+// that waits for the work hears of it after this long, because it may know another way. Where only
+// the owner waits, it goes on for a day.
+const AWAITED_TROUBLE_MS = 60 * 60_000;
+const OWN_TROUBLE_MS = 24 * 60 * 60_000;
+/** A turn that still got something done after this long had got past the trouble before it. */
+const NEW_TROUBLE_MS = 15 * 60_000;
+/** How soon the wait for the next try notices Stop or a new message. */
+const TROUBLE_LOOK_MS = 5_000;
 // A reviewer and its writer disagree at most this many times before the task closes as it is:
 // beyond that the loop burns tokens on taste, and the owner reads the open question instead.
 const MAX_REVIEW_ROUNDS = 2;
@@ -211,21 +239,75 @@ function botError(message: string, input?: { botId?: BotId; taskId?: BotTaskId; 
   });
 }
 
-const isBotError = Schema.is(BotError);
-const isWorkRulesError = Schema.is(WorkRulesError);
+const isPoolExhausted = Schema.is(PooldClient.PoolExhausted);
 
-/** What the owner has to settle before a task can start: a work rule names a missing model. */
-function unmetRule(cause: Cause.Cause<unknown>): OrchestrationV2ProviderFailure | null {
-  const error = Option.getOrUndefined(Cause.findErrorOption(cause));
-  return isBotError(error) && isWorkRulesError(error.cause)
-    ? {
-        class: "validation_error",
-        code: "work_rule_model_missing",
-        message: error.message,
+/** What stops a task until somebody changes something: another try gets the same answer. */
+const STANDING_REFUSALS: ReadonlySet<unknown> = new Set([
+  "BotError",
+  "WorkRulesError",
+  // With no account that rests, none of the pool is switched on.
+  "PoolExhausted",
+  "ThreadManagementProviderInstanceDisabledError",
+  "OrchestratorRuntimeModeAboveCeilingError",
+  "OrchestratorCommandPreviouslyRejectedError",
+]);
+
+/** Why a task could not start. */
+function whyNotStarted(cause: Cause.Cause<unknown>): {
+  readonly failure: OrchestrationV2ProviderFailure;
+  /** Whether it may start later without anybody doing something. */
+  readonly passes: boolean;
+  /** When an account has room again, where that is all it waits for. */
+  readonly roomAtMs?: number;
+} {
+  const error = Cause.squash(cause);
+  let root = error;
+  for (let depth = 0; depth < 16 && Predicate.isObject(root); depth++) {
+    if (!Predicate.isObject(root.cause)) break;
+    root = root.cause;
+  }
+  if (isPoolExhausted(root) && root.nextAvailableAtMs !== null) {
+    const roomAtMs = root.nextAvailableAtMs;
+    return {
+      passes: true,
+      roomAtMs,
+      failure: makeProviderFailure({
+        class: "usage_limit",
+        code: "pool_exhausted",
+        message: "Every account this bot can use is out of usage.",
         retryable: true,
-      }
-    : null;
+        resetAt: DateTime.formatIso(DateTime.makeUnsafe(roomAtMs)),
+      }),
+    };
+  }
+  const { _tag: tag, detail } = Predicate.isObject(root) ? root : {};
+  const stays = STANDING_REFUSALS.has(tag);
+  return {
+    passes: !stays,
+    failure: makeProviderFailure({
+      class: stays ? "validation_error" : "unknown",
+      code: tag === "WorkRulesError" ? "work_rule_model_missing" : "task_not_started",
+      message: isPoolExhausted(root)
+        ? "No account in this bot's pool is switched on."
+        : typeof detail === "string"
+          ? detail
+          : userFacingDispatchErrorMessage(error),
+      retryable: !stays,
+    }),
+  };
 }
+
+/**
+ * Tells the turns of one task apart: planned, carried out after approval, revised after a review.
+ * Reusing the planning id would replay that turn instead of starting the approved work.
+ */
+const turnSuffix = (task: BotTask): string =>
+  (task.status === "planning" ? ":plan" : task.plan !== null ? ":execute" : "") +
+  (task.reviewRound > 0 ? `:r${task.reviewRound}` : "");
+
+/** What the owner picked for this kind of work. Reviews have a setting of their own. */
+const pickedModel = (bot: Bot, kind: BotTask["kind"]) =>
+  (kind === "review" ? bot.reviewModelSelection : null) ?? bot.modelSelection;
 
 interface BotRow {
   readonly bot_id: string;
@@ -316,6 +398,7 @@ const make = Effect.gen(function* () {
   const completionReceipts = yield* CompletionReceipts.CompletionReceipts;
   const botTaskInputs = yield* BotTaskInputs.BotTaskInputStore;
   const swarms = yield* LiveSwarmStore.LiveSwarmStore;
+  const scheduler = yield* Scheduler.Scheduler;
   const changeEvents = yield* BotChangeEvents.BotChangeEvents;
   const planArtifacts = yield* PlanArtifacts.PlanArtifacts;
   const projects = yield* ProjectService.ProjectService;
@@ -328,6 +411,16 @@ const make = Effect.gen(function* () {
   const guardrails = Option.getOrElse(providedGuardrails, () => makeBotGuardrailService(sql));
   const watcherFibers = yield* FiberSet.make<void>();
   const watchedTasks = yield* Ref.make(new Set<BotTaskId>());
+  /** Each bot's next task that could not start, and when it is tried again. */
+  const delayedStarts = new Map<
+    BotId,
+    {
+      readonly taskId: BotTaskId;
+      /** Since when something is wrong. Waiting for an account with room is not that. */
+      readonly troubleSinceMs: number | undefined;
+      readonly retryAtMs: number;
+    }
+  >();
 
   const isoNow = Effect.map(DateTime.now, (now) => DateTime.formatIso(DateTime.toUtc(now)));
 
@@ -493,7 +586,15 @@ const make = Effect.gen(function* () {
         WHEN kind = 'review' THEN 'active'
         WHEN review_round > 0 THEN 'active'
         WHEN report_for_task_id IS NOT NULL THEN 'active'
+        WHEN plan_text IS NOT NULL THEN 'active'
         ELSE ${bot.planGate ? "planning" : "active"}
+      END,
+      -- One that could not start goes with the model its owner may have picked since. A report comes
+      -- without one, and only beside the model it got does another pick show.
+      model_selection_json = CASE
+        WHEN failure_detail IS NULL AND model_selection_json IS NOT NULL THEN model_selection_json
+        WHEN kind = 'review' THEN ${encodeNullOrModelSelectionJson(pickedModel(bot, "review"))}
+        ELSE ${encodeNullOrModelSelectionJson(pickedModel(bot, "task"))}
       END,
       started_at = ${now}
       WHERE task_id = (
@@ -540,6 +641,34 @@ const make = Effect.gen(function* () {
     if (row === undefined) return undefined;
     yield* changeEvents.notify;
     return yield* decodeTaskRow(row);
+  });
+
+  /**
+   * A task that could not start goes back in line with what it waits for, or ends with that. One
+   * with a thread had begun before.
+   */
+  const endStart = Effect.fn("BotDispatcher.endStart")(function* (
+    task: BotTask,
+    failure: OrchestrationV2ProviderFailure,
+    waits: boolean,
+  ) {
+    const now = yield* isoNow;
+    yield* sql`
+      UPDATE bot_tasks
+      SET status = ${waits ? "queued" : "failed"},
+          outcome = ${waits ? null : "failed"},
+          thread_id = ${task.threadId},
+          failure_detail = ${encodeProviderFailureJson(failure)},
+          started_at = ${task.threadId === null ? null : task.startedAt},
+          completed_at = ${waits ? null : now}
+      WHERE task_id = ${task.id}
+        AND status IN ('planning', 'active')
+    `.pipe(
+      Effect.mapError((cause) =>
+        botError("Could not record why a bot task did not start.", { taskId: task.id, cause }),
+      ),
+    );
+    yield* changeEvents.notify;
   });
 
   const completeTask = Effect.fn("BotDispatcher.completeTask")(function* (
@@ -807,14 +936,8 @@ const make = Effect.gen(function* () {
     // back from changing files by its instructions, as a planning turn is.
     const targetRuntimeMode =
       clampManagedRuntimeMode(settingsService.managedPolicy, bot.runtimeMode) ?? bot.runtimeMode;
-    // Gated tasks need per-phase deterministic ids: reusing the planning id would replay the
-    // planning turn instead of accepting the owner-approved execution message. Revision rounds
-    // salt the same way: a task sent back by review must not replay the turn the verdict rejected.
-    const idSuffix =
-      (mode === "plan" || task.plan !== null ? `:${mode}` : "") +
-      (task.reviewRound > 0 ? `:r${task.reviewRound}` : "");
-    const commandId = CommandId.make(`bot-task:${task.id}${idSuffix}`);
-    const messageId = BotTaskInputs.botTaskMessageId(task.id, idSuffix);
+    const commandId = CommandId.make(`bot-task:${task.id}${turnSuffix(task)}`);
+    const messageId = BotTaskInputs.botTaskMessageId(task.id, turnSuffix(task));
     const { declined, needsSoul, ...home } = yield* knowledge.open(bot);
     // The selection frozen at enqueue decides which account this task runs on, even when the
     // owner edits the bot while the task waits. Legacy rows without a freeze read the live bot.
@@ -952,9 +1075,11 @@ const make = Effect.gen(function* () {
         readonly name: string;
         readonly role: Bot["role"];
         readonly outcome: string | null;
+        readonly thread_id: string | null;
+        readonly started_at: string | null;
         readonly delegated_by_task_id: string | null;
       }>`
-        SELECT b.name, b.role, t.outcome, t.delegated_by_task_id
+        SELECT b.name, b.role, t.outcome, t.thread_id, t.started_at, t.delegated_by_task_id
         FROM bot_tasks t
         JOIN bots b ON b.bot_id = t.bot_id
         WHERE t.task_id = ${lineageTaskId}
@@ -975,7 +1100,14 @@ const make = Effect.gen(function* () {
           ? yield* Effect.map(lineageBot(task.reportForTaskId), (from) =>
               from === undefined
                 ? ({ kind: "owner" } as const)
-                : ({ kind: "report", from, asks: from.outcome === "needs_input" } as const),
+                : ({
+                    kind: "report",
+                    from,
+                    asks: from.outcome === "needs_input",
+                    ...(from.outcome === "failed"
+                      ? { failed: { threadId: from.started_at === null ? null : from.thread_id } }
+                      : {}),
+                  } as const),
             )
           : ({ kind: "owner" } as const);
     const assignment =
@@ -1135,7 +1267,11 @@ const make = Effect.gen(function* () {
           yield* threadManagement
             .dispatch({
               type: "thread.runtime-mode.set",
-              commandId: CommandId.make(`bot-task:${task.id}${idSuffix}:runtime-mode`),
+              // A new id each time: a known one is answered without setting anything, also when the
+              // owner changed the mode while the task waited to start.
+              commandId: CommandId.make(
+                `bot-task:${task.id}:runtime-mode:${yield* random.uuidV4().pipe(Effect.orDie)}`,
+              ),
               threadId: candidateThreadId,
               runtimeMode: targetRuntimeMode,
             })
@@ -1220,17 +1356,95 @@ const make = Effect.gen(function* () {
     return { threadId: launched.threadId, runId: run.id };
   });
 
-  /** The turn that goes on with one a usage limit ended, waited for while the work can go on. */
-  const continuationOf = (task: BotTask, threadId: ThreadId, runId: RunId) =>
-    usageLimitRecovery.continuation({ threadId, runId, taskId: task.id }).pipe(
+  /** Says on a task under way what it waits for, or that it goes on. */
+  const noteTrouble = Effect.fn("BotDispatcher.noteTrouble")(function* (
+    task: BotTask,
+    failure: OrchestrationV2ProviderFailure | null,
+  ) {
+    const detail = failure === null ? null : encodeProviderFailureJson(failure);
+    const changed = yield* sql`
+      UPDATE bot_tasks
+      SET failure_detail = ${detail}
+      WHERE task_id = ${task.id}
+        AND status IN ('planning', 'active')
+        AND failure_detail IS NOT ${detail}
+      RETURNING task_id
+    `.pipe(
       Effect.mapError((cause) =>
-        botError("Could not read how the bot turn goes on.", {
-          botId: task.botId,
-          taskId: task.id,
-          cause,
-        }),
+        botError("Could not record what a bot task waits for.", { taskId: task.id, cause }),
       ),
     );
+    if (changed.length > 0) yield* changeEvents.notify;
+  });
+
+  /** The task's bot with the model its owner picked, if that is another one than the task was given. */
+  const withOtherModel = Effect.fn("BotDispatcher.withOtherModel")(function* (task: BotTask) {
+    const [row] = yield* sql<{ readonly given: string }>`
+      SELECT model_selection_json AS given
+      FROM bot_tasks
+      WHERE task_id = ${task.id}
+        AND model_selection_json IS NOT NULL
+    `.pipe(NodeSqliteClient.readOnly);
+    if (row === undefined) return undefined;
+    const given = yield* decodeNullOrModelSelectionJson(row.given);
+    const bot = yield* loadBot(task.botId);
+    const picked = pickedModel(bot, task.kind);
+    return bot.archivedAt !== null ||
+      given === picked ||
+      (given !== null && picked !== null && modelSelectionsEqual(given, picked))
+      ? undefined
+      : { ...bot, modelSelection: picked };
+  });
+
+  /** What a task's turn was told besides its message. A provider's own command goes without. */
+  const rulesFor = (task: BotTask) =>
+    botTaskInputs.forMessage(BotTaskInputs.botTaskMessageId(task.id, turnSuffix(task)));
+
+  /** Says what the task waits for, until its owner picks another model, which need not wait. */
+  const waitForOtherModel = Effect.fn("BotDispatcher.waitForOtherModel")(
+    function* (task: BotTask, failure: OrchestrationV2ProviderFailure | null) {
+      const changes = yield* changeEvents.subscribe;
+      yield* noteTrouble(task, failure);
+      // `tryAgain` repeats no command of a provider, so that one is better off waiting.
+      if ((yield* rulesFor(task)) === undefined) return yield* Effect.never;
+      yield* Stream.make(undefined).pipe(
+        Stream.concat(changes),
+        Stream.mapEffect(() => withOtherModel(task)),
+        Stream.filter((bot) => bot !== undefined),
+        Stream.runHead,
+      );
+    },
+    Effect.scoped,
+    Effect.catch(() => Effect.never),
+  );
+
+  /** The turn that goes on with one a usage limit ended, waited for while the work can go on. */
+  const continuationOf = Effect.fn("BotDispatcher.continuationOf")(
+    function* (task: BotTask, threadId: ThreadId, run: OrchestrationV2Run) {
+      const { turnItems } = yield* threadManagement.getThreadRecords(threadId, ["turnItems"], {
+        turnItemRunId: run.id,
+        turnItemTypes: ["error"],
+      });
+      const next = yield* usageLimitRecovery.continuation({
+        threadId,
+        runId: run.id,
+        taskId: task.id,
+        whileWaiting: waitForOtherModel(task, latestRootProviderFailure(run, turnItems)),
+      });
+      yield* noteTrouble(task, null);
+      return next;
+    },
+    (effect, task) =>
+      effect.pipe(
+        Effect.mapError((cause) =>
+          botError("Could not read how the bot turn goes on.", {
+            botId: task.botId,
+            taskId: task.id,
+            cause,
+          }),
+        ),
+      ),
+  );
 
   /** What a thread that still owes a task its answer is doing. */
   const threadAtWork = (task: BotTask, threadId: ThreadId) =>
@@ -1279,6 +1493,27 @@ const make = Effect.gen(function* () {
       ),
   );
 
+  /** Whether Stop reached the thread after this turn began. */
+  const wasStopped = (task: BotTask, threadId: ThreadId, run: OrchestrationV2Run) =>
+    threadManagement
+      .getThreadRecords(threadId, ["turnItems"], { turnItemTypes: ["run_interrupt_request"] })
+      .pipe(
+        Effect.map(({ turnItems }) =>
+          turnItems.some(
+            (item) =>
+              item.startedAt !== null &&
+              DateTime.isGreaterThan(item.startedAt, run.startedAt ?? run.requestedAt),
+          ),
+        ),
+        Effect.mapError((cause) =>
+          botError("Could not read whether the bot turn was stopped.", {
+            botId: task.botId,
+            taskId: task.id,
+            cause,
+          }),
+        ),
+      );
+
   const waitForTerminalRun = Effect.fn("BotDispatcher.waitForTerminalRun")(function* (
     task: BotTask,
     threadId: ThreadId,
@@ -1319,7 +1554,7 @@ const make = Effect.gen(function* () {
         if (limited !== null) {
           // The message, or a helper's result, waits behind that turn. If the turn does not go on,
           // the task ends as it does without helpers.
-          const next = yield* continuationOf(task, threadId, limited.id);
+          const next = yield* continuationOf(task, threadId, limited);
           if (next !== undefined || helpersWork) continue;
           if (isQueued) yield* endQueueing("queued-run.cancel", threadId, waited.run);
           return limited;
@@ -1334,7 +1569,7 @@ const make = Effect.gen(function* () {
           ? waited.resultRun
           : waited.run;
       if (run.status !== "failed") return run;
-      const next = yield* continuationOf(task, threadId, run.id);
+      const next = yield* continuationOf(task, threadId, run);
       if (next === undefined) return run;
       targetRunId = next;
     }
@@ -1415,22 +1650,7 @@ const make = Effect.gen(function* () {
   ) {
     // Stop while only the helpers still work leaves the turn completed. Its mark is on the
     // thread's newest turn, which can be a wake that never began.
-    const { turnItems: stops } = yield* threadManagement
-      .getThreadRecords(threadId, ["turnItems"], { turnItemTypes: ["run_interrupt_request"] })
-      .pipe(
-        Effect.mapError((cause) =>
-          botError("Could not read whether the bot turn was stopped.", {
-            botId: task.botId,
-            taskId: task.id,
-            cause,
-          }),
-        ),
-      );
-    const stopped = stops.some(
-      (item) =>
-        item.startedAt !== null &&
-        DateTime.isGreaterThan(item.startedAt, run.startedAt ?? run.requestedAt),
-    );
+    const stopped = yield* wasStopped(task, threadId, run);
     if (run.status !== "completed" || stopped) {
       // Rolled-back, interrupted and cancelled turns are deliberate stops, not failed work: the
       // task reads cancelled unless the turn itself failed. So does one stopped after a usage limit,
@@ -1543,15 +1763,184 @@ const make = Effect.gen(function* () {
     return { type: "finish" as const, status: "done" as const, completion };
   });
 
+  /**
+   * The run to follow after a failed turn: a new one, once it is time to try again or at once on
+   * another model the owner picked. After Stop it is the same one, which then counts as stopped.
+   * None leaves it failed.
+   */
+  const tryAgain = Effect.fn("BotDispatcher.tryAgain")(
+    function* (
+      task: BotTask,
+      threadId: ThreadId,
+      projectId: ProjectId,
+      run: OrchestrationV2Run,
+      failure: OrchestrationV2ProviderFailure | null,
+      troubleMs: number,
+    ) {
+      const suffix = `:again:${run.id}${turnSuffix(task)}`;
+      const commandId = CommandId.make(`bot-task:${task.id}${suffix}`);
+      // After a restart the next try can be on its way already.
+      const isSent = yield* threadManagement.hasReceipt(commandId);
+      let picked = isSent ? undefined : yield* withOtherModel(task);
+      if (!isSent && picked === undefined) {
+        const isAwaited =
+          task.kind === "review" ||
+          task.delegatedByTaskId !== undefined ||
+          task.continuesTaskId !== undefined;
+        if (
+          failure === null ||
+          // Another wait moves those on.
+          failure.class === "usage_limit" ||
+          !isPassingFailure(failure) ||
+          troubleMs >= (isAwaited ? AWAITED_TROUBLE_MS : OWN_TROUBLE_MS)
+        )
+          return undefined;
+      }
+      const rules = yield* rulesFor(task);
+      // A provider's own command is not for repeating.
+      if (rules === undefined) return undefined;
+      if (!isSent && picked === undefined) {
+        yield* noteTrouble(task, failure);
+        const since = yield* DateTime.now;
+        const retryAt = DateTime.add(since, {
+          milliseconds: Math.min(Math.max(troubleMs, WATCH_SLICE_MS), UNKNOWN_RESET_RETRY_MS),
+        });
+        let isWanted = false;
+        while (
+          !isWanted &&
+          picked === undefined &&
+          DateTime.isLessThan(yield* DateTime.now, retryAt)
+        ) {
+          yield* Effect.sleep(TROUBLE_LOOK_MS);
+          if (yield* wasStopped(task, threadId, run)) return run.id;
+          const [bot] = yield* sql<{ readonly isArchived: number; readonly isWanted: number }>`
+            SELECT
+              archived_at IS NOT NULL AS "isArchived",
+              EXISTS (
+                SELECT 1
+                FROM bot_tasks
+                WHERE bot_id = ${task.botId}
+                  AND status = 'queued'
+                  AND created_at > ${DateTime.formatIso(since)}
+              ) AS "isWanted"
+            FROM bots
+            WHERE bot_id = ${task.botId}
+          `;
+          if (bot === undefined || bot.isArchived === 1) return undefined;
+          // Nobody who just wrote waits for the rest of the pause.
+          isWanted = bot.isWanted === 1;
+          picked = yield* withOtherModel(task);
+        }
+      }
+      let modelSelection: ModelSelection | undefined;
+      if (picked !== undefined) {
+        // Taken before the send, so that one choice never makes two tries.
+        yield* sql`
+          UPDATE bot_tasks
+          SET model_selection_json = ${encodeNullOrModelSelectionJson(picked.modelSelection)}
+          WHERE task_id = ${task.id}
+        `;
+        modelSelection = yield* resolveBotModelSelection(
+          picked,
+          projects,
+          settingsService,
+          workRules,
+          task.prompt,
+        ).pipe(Effect.orElseSucceed(() => undefined));
+      }
+      const messageId = BotTaskInputs.botTaskMessageId(task.id, suffix);
+      yield* botTaskInputs.put({
+        messageId,
+        taskId: task.id,
+        phase: task.status === "planning" ? "plan" : "execute",
+        renderedInput: `${rules}\n\n${CONTINUE_PROMPT}`,
+      });
+      const sent = yield* Effect.exit(
+        threadManagement.sendToThread({
+          projectId,
+          commandId,
+          threadId,
+          messageId,
+          text: "Continue where you left off.",
+          attachments: task.attachments ?? [],
+          ...(modelSelection === undefined ? {} : { modelSelection }),
+          mode: "queue",
+          createdBy: "agent",
+          creationSource: "server",
+        }),
+      );
+      if (Exit.isSuccess(sent)) {
+        yield* noteTrouble(task, null);
+        return sent.value.run.id;
+      }
+      if (Cause.hasInterruptsOnly(sent.cause)) return yield* Effect.failCause(sent.cause);
+      return whyNotStarted(sent.cause).passes ? run.id : undefined;
+    },
+    (effect, task) =>
+      effect.pipe(
+        Effect.mapError((cause) =>
+          botError("Could not try a bot turn again.", {
+            botId: task.botId,
+            taskId: task.id,
+            cause,
+          }),
+        ),
+      ),
+  );
+
+  /** Whether a turn got past the trouble before it. One whose connection hangs only takes long. */
+  const gotFurther = Effect.fn("BotDispatcher.gotFurther")(
+    function* (threadId: ThreadId, run: OrchestrationV2Run) {
+      const since = DateTime.add(run.startedAt ?? run.requestedAt, {
+        milliseconds: NEW_TROUBLE_MS,
+      });
+      if (DateTime.isLessThan(yield* DateTime.now, since)) return false;
+      const { turnItems } = yield* threadManagement.getThreadRecords(threadId, ["turnItems"], {
+        turnItemRunId: run.id,
+        turnItemTypes: ["command_execution", "dynamic_tool", "file_change"],
+      });
+      return turnItems.some(
+        ({ status, completedAt }) =>
+          status === "completed" &&
+          completedAt !== null &&
+          DateTime.isGreaterThanOrEqualTo(completedAt, since),
+      );
+    },
+    Effect.orElseSucceed(() => true),
+  );
+
   const waitForTerminalCompletion = Effect.fn("BotDispatcher.waitForTerminalCompletion")(function* (
     task: BotTask,
     threadId: ThreadId,
     runId: RunId,
     projectId: ProjectId,
   ) {
-    const run = yield* waitForTerminalRun(task, threadId, runId, projectId);
-    const artifact = yield* terminalArtifactForRun(task, threadId, runId, run);
-    return { run, artifact };
+    let followedId = runId;
+    let brokenId: RunId | undefined;
+    let troubleSinceMs = 0;
+    while (true) {
+      const run = yield* waitForTerminalRun(task, threadId, followedId, projectId);
+      const artifact = yield* terminalArtifactForRun(task, threadId, runId, run);
+      if (artifact.type !== "finish" || artifact.status !== "failed") return { run, artifact };
+      const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
+      if (
+        brokenId === undefined ||
+        // A try that could not be sent leaves the same turn behind.
+        (run.id !== brokenId && (yield* gotFurther(threadId, run)))
+      )
+        troubleSinceMs = nowMs;
+      brokenId = run.id;
+      const next = yield* tryAgain(
+        task,
+        threadId,
+        projectId,
+        run,
+        artifact.completion.failureDetail,
+        nowMs - troubleSinceMs,
+      );
+      if (next === undefined) return { run, artifact };
+      followedId = next;
+    }
   });
 
   const logWatcherProblem = (cause: Cause.Cause<unknown>, task: BotTask) =>
@@ -1688,25 +2077,28 @@ const make = Effect.gen(function* () {
     readonly failure_detail: string | null;
     readonly kind: string;
     readonly reply_excerpt: string | null;
+    readonly started_at: string | null;
+    /** What the last turn was about, where that is not the assignment itself. */
+    readonly turn_prompt: string | null;
     readonly target_bot_name: string;
     readonly delegating_bot_id: string;
     readonly continues_task_id: string | null;
   }
 
+  const reportExcerpt = (text: string) =>
+    text.length <= REPORT_PROMPT_EXCERPT_LIMIT
+      ? text
+      : `${text.slice(0, REPORT_PROMPT_EXCERPT_LIMIT)}\n[truncated]`;
+
   // The reviewer reads the work, never the writing session: its prompt carries the assignment
   // and the writer's own completion claims, and the verdict it owes is a fresh completion receipt
   // rather than a conversation about one.
   const renderReviewPrompt = (task: BotTask, receipt: CompletionReceipt | null): string => {
-    const excerpt =
-      task.prompt.length <= REPORT_PROMPT_EXCERPT_LIMIT
-        ? task.prompt
-        : `${task.prompt.slice(0, REPORT_PROMPT_EXCERPT_LIMIT)}
-[truncated]`;
     const lines: Array<string> = [
       "Review finished work you did not write. You have no memory of doing it; judge it as an outsider.",
       "",
       "What was assigned:",
-      excerpt,
+      reportExcerpt(task.prompt),
       "",
     ];
     if (receipt !== null) {
@@ -1743,20 +2135,19 @@ const make = Effect.gen(function* () {
     receipt: CompletionReceipt | null,
     failure: OrchestrationV2ProviderFailure | null,
   ): string => {
-    const excerpt =
-      row.prompt.length <= REPORT_PROMPT_EXCERPT_LIMIT
-        ? row.prompt
-        : `${row.prompt.slice(0, REPORT_PROMPT_EXCERPT_LIMIT)}\n[truncated]`;
+    const failed = row.outcome === "failed";
     // Plain prose, not markdown: the owner reads this verbatim in the master's conversation
     // bubble, where decoration renders as noise — and the model parses labels either way.
     const lines: Array<string> = [
       row.outcome === "needs_input"
         ? `Report: ${row.target_bot_name} has a question about the work you delegated.`
-        : `Report: ${row.target_bot_name} is back on the work you delegated.`,
+        : failed
+          ? `Report: ${row.target_bot_name} could not ${row.started_at === null ? "start" : "finish"} the work you delegated.`
+          : `Report: ${row.target_bot_name} is back on the work you delegated.`,
       `Task #${row.ordinal} ended ${row.status}${row.outcome === null ? "" : `, outcome: ${row.outcome}`}.`,
       "",
       "What you assigned:",
-      excerpt,
+      reportExcerpt(row.prompt),
       "",
     ];
     if (receipt !== null) {
@@ -1768,7 +2159,14 @@ const make = Effect.gen(function* () {
         lines.push(`Remaining risks: ${receipt.remainingRisks}`);
       }
     } else if (failure !== null) {
-      lines.push(`Failure (${failure.code}): ${failure.message}`);
+      // The turn had no last word of its own, so what it had in hand would be lost with it.
+      if (row.turn_prompt !== null) {
+        lines.push("It was working on this:", reportExcerpt(row.turn_prompt), "");
+      }
+      if (row.reply_excerpt !== null) {
+        lines.push("It had said so far:", reportExcerpt(row.reply_excerpt), "");
+      }
+      lines.push(`Reason: ${failure.message}${failure.code === null ? "" : ` (${failure.code})`}`);
     } else if (row.kind === "chat" && row.status === "done" && row.reply_excerpt !== null) {
       lines.push(`Answer: ${row.reply_excerpt}`);
     } else if (row.status === "cancelled") {
@@ -1778,7 +2176,11 @@ const make = Effect.gen(function* () {
     }
     lines.push("");
     lines.push(
-      "Use this result where it is needed: continue the work it belongs to, tell the owner, or delegate the next step. Do not answer with a bare acknowledgment.",
+      `${
+        failed
+          ? "Find out why, then decide how the work goes on."
+          : "Use this result where it is needed: continue the work it belongs to, tell the owner, or delegate the next step."
+      } Do not answer with a bare acknowledgment.`,
     );
     return lines.join("\n");
   };
@@ -1907,6 +2309,8 @@ const make = Effect.gen(function* () {
         t.failure_detail,
         t.kind,
         t.reply_excerpt,
+        t.started_at,
+        CASE WHEN t.task_id <> a.task_id THEN t.prompt END AS turn_prompt,
         tb.name AS target_bot_name,
         p.bot_id AS delegating_bot_id,
         COALESCE(
@@ -2060,30 +2464,34 @@ const make = Effect.gen(function* () {
     }
   });
 
+  // Verdicts come first: work that one of them closes may owe a report.
+  const settleOwed = Effect.suspend(reconcileReviews).pipe(
+    Effect.catchCause((cause) => Effect.logWarning("bot review reconciliation failed", { cause })),
+    Effect.andThen(Effect.suspend(reconcileReports)),
+    Effect.catchCause((cause) => Effect.logWarning("bot report reconciliation failed", { cause })),
+  );
+
   const processBot = Effect.fn("BotDispatcher.processBot")(function* (botId: BotId) {
-    yield* reconcileReports().pipe(
-      Effect.catchCause((cause) =>
-        Effect.logWarning("bot report reconciliation failed", { cause }),
-      ),
-    );
-    yield* reconcileReviews().pipe(
-      Effect.catchCause((cause) =>
-        Effect.logWarning("bot review reconciliation failed", { cause }),
-      ),
-    );
-    const bot = yield* loadBot(botId);
+    yield* settleOwed;
     while (true) {
+      const bot = yield* loadBot(botId);
       const active = yield* findOccupyingTask(botId);
       const task =
         active ?? (bot.archivedAt === null ? yield* claimNextQueuedTask(bot) : undefined);
-      if (task === undefined) return;
+      if (task === undefined) {
+        delayedStarts.delete(botId);
+        return;
+      }
       // Awaiting approval intentionally occupies the serial slot: the owner asked for a gate, so
       // later work must not slip around it while they are away. There is no timeout to invent one.
       if (task.status === "awaiting_approval") return;
       if (yield* Ref.get(watchedTasks).pipe(Effect.map((current) => current.has(task.id)))) {
         return;
       }
-      const dispatched = yield* Effect.exit(dispatchTask(bot, task));
+      const dispatched = yield* Effect.exit(
+        // Until it has started it says what it waits for, so that no try looks like a new wait.
+        dispatchTask(bot, task).pipe(Effect.tap(() => noteTrouble(task, null))),
+      );
       if (Exit.isFailure(dispatched) && Cause.hasInterruptsOnly(dispatched.cause)) {
         return yield* Effect.failCause(dispatched.cause);
       }
@@ -2093,20 +2501,36 @@ const make = Effect.gen(function* () {
           taskId: task.id,
           cause: dispatched.cause,
         });
-        yield* completeTask(
-          task.id,
-          "failed",
-          {
-            outcome: "failed",
-            outcomeDetail: null,
-            replyExcerpt: null,
-            failureDetail: unmetRule(dispatched.cause),
-          },
-          bot.projectId,
-        );
-        if (active !== undefined) continue;
-        continue;
+        const { failure, passes, roomAtMs } = whyNotStarted(dispatched.cause);
+        const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
+        const delayed = delayedStarts.get(botId);
+        const troubleSinceMs =
+          (delayed?.taskId === task.id ? delayed.troubleSinceMs : undefined) ?? nowMs;
+        const waits =
+          passes &&
+          bot.archivedAt === null &&
+          (roomAtMs !== undefined || nowMs - troubleSinceMs < START_TROUBLE_MS);
+        yield* endStart(task, failure, waits);
+        if (!waits) {
+          // No turn ends here that would tell who waits for the work.
+          yield* settleOwed;
+          continue;
+        }
+        // The next claim takes the model its owner picked since the work was given.
+        const picked = yield* withOtherModel(task).pipe(Effect.orElseSucceed(() => undefined));
+        if (picked !== undefined) continue;
+        const pauseMs =
+          roomAtMs === undefined
+            ? nowMs - troubleSinceMs
+            : Math.min(roomAtMs - nowMs, UNKNOWN_RESET_RETRY_MS);
+        delayedStarts.set(botId, {
+          taskId: task.id,
+          troubleSinceMs: roomAtMs === undefined ? troubleSinceMs : undefined,
+          retryAtMs: nowMs + Math.max(pauseMs, MIN_START_PAUSE_MS),
+        });
+        return;
       }
+      delayedStarts.delete(botId);
       const shell = yield* threadManagement
         .getThreadShell(dispatched.value.threadId)
         .pipe(Effect.orElseSucceed(() => null));
@@ -2152,6 +2576,24 @@ const make = Effect.gen(function* () {
   ) {
     return yield* inBotOrder(botId, processBot(botId));
   });
+
+  yield* scheduler.register(
+    "bot-delayed-starts",
+    Effect.gen(function* () {
+      const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
+      for (const [botId, delayed] of delayedStarts) {
+        if (delayed.retryAtMs > nowMs) continue;
+        // The wake says anew when to come back, unless it breaks off on the way there.
+        delayedStarts.set(botId, { ...delayed, retryAtMs: nowMs + UNKNOWN_RESET_RETRY_MS });
+        yield* wake(botId).pipe(
+          Effect.catchCause((cause) =>
+            Effect.logWarning("bot start retry failed", { botId, cause }),
+          ),
+          FiberSet.run(watcherFibers),
+        );
+      }
+    }),
+  );
 
   const deleteThreads: BotDispatcher["Service"]["deleteThreads"] = Effect.fn(
     "BotDispatcher.deleteThreads",
@@ -2232,11 +2674,7 @@ const make = Effect.gen(function* () {
     yield* restoreAnswers().pipe(
       Effect.catchCause((cause) => Effect.logWarning("bot answer restore failed", { cause })),
     );
-    yield* reconcileReports().pipe(
-      Effect.catchCause((cause) =>
-        Effect.logWarning("bot report reconciliation failed", { cause }),
-      ),
-    );
+    yield* settleOwed;
     const rows = yield* sql<{ readonly bot_id: string }>`
       SELECT DISTINCT bot_id
       FROM bot_tasks

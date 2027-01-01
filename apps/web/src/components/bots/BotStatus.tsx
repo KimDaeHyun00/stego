@@ -5,13 +5,14 @@ import { cn } from "~/lib/utils";
 import { DotMatrix } from "../DotMatrix";
 import type { DotMatrixMark } from "../dotMatrix.logic";
 
-type BotStatus = "approval" | "answer" | "stuck" | "working" | "failed";
+type BotStatus = "approval" | "answer" | "stuck" | "working" | "paused" | "failed";
 
 const marks: Record<BotStatus, DotMatrixMark> = {
   approval: "approve",
   answer: "answer",
   stuck: "problem",
   working: "working",
+  paused: "paused",
   failed: "failed",
 };
 
@@ -38,9 +39,11 @@ export function useBotStatusWord(): (status: BotStatus | "idle") => string {
           ? gt({ context: "state of a swarm that cannot go on alone" })`Stuck`
           : status === "working"
             ? gt({ context: "bot sidebar row status" })`Working`
-            : status === "failed"
-              ? gt({ context: "bot sidebar row status" })`Failed`
-              : gt({ context: "bot sidebar row status" })`Idle`;
+            : status === "paused"
+              ? gt({ context: "status of a bot that goes on by itself later" })`Waiting`
+              : status === "failed"
+                ? gt({ context: "bot sidebar row status" })`Failed`
+                : gt({ context: "bot sidebar row status" })`Idle`;
 }
 
 /** What a bot is called for whom it leads. Null for one that leads nobody. */

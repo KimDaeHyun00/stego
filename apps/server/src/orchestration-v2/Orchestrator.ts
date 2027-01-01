@@ -18401,11 +18401,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ),
       Effect.catch((cause) =>
         Effect.gen(function* () {
-          // Refusals depend on modes the user can change, and on work that is still running when the
-          // recovery worker asks; a recorded rejection would block the retry.
+          // Refusals depend on modes the user can change, on accounts that have room again later, and
+          // on work that is still running when the recovery worker asks; a recorded rejection would
+          // block the retry.
           if (
             cause._tag === "OrchestratorThreadAboveModeLimitError" ||
             cause._tag === "OrchestratorRuntimeModeAboveCeilingError" ||
+            cause._tag === "PoolExhausted" ||
+            cause._tag === "ProviderPoolError" ||
             (command.type === "message.dispatch" &&
               (command.usageLimitContinuationOfRunId !== undefined ||
                 (command.manualContinuationOfRunId !== undefined && command.createdBy !== "user")))

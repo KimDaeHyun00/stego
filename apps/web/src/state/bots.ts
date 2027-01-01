@@ -360,6 +360,11 @@ export function botActivity(
     openHireRequests(suggestions).find((request) => request.botId === effectiveBotId) ?? null;
   return {
     latest,
+    /** What the bot is on right now, which is not always the newest thing in line. */
+    current:
+      tasks.find((task) => task.status === "active" || task.status === "planning") ??
+      tasks.find((task) => task.status === "queued") ??
+      null,
     working: working || swarm !== undefined,
     needsApproval: needsApproval || swarm?.phase === "approval" || hire !== null,
     pending,
