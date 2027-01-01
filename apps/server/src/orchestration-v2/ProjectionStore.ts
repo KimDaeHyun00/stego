@@ -518,6 +518,7 @@ const PROMPT_NARROWING_BLOCKING_FILTERS = [
   "turnItemNodeIds",
   "turnItemRequestIds",
   "turnItemStatuses",
+  "turnItemsAfterOrdinal",
   "firstUserMessageItemForMessageId",
 ] as const satisfies ReadonlyArray<keyof ProjectionRecordFilter>;
 
@@ -575,6 +576,7 @@ export interface ProjectionRecordFilter {
   readonly turnItemRequestIds?: ReadonlyArray<RuntimeRequestId>;
   readonly turnItemTypes?: ReadonlyArray<OrchestrationV2TurnItem["type"]>;
   readonly turnItemStatuses?: ReadonlyArray<OrchestrationV2TurnItem["status"]>;
+  readonly turnItemsAfterOrdinal?: number;
   readonly omitSettledLeafNodes?: boolean;
   /**
    * Skips ended subagents whose completion was acknowledged, delivered or disposed, unless their
@@ -4464,6 +4466,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         ${filter?.turnItemRequestIds === undefined ? sql`` : sql`AND json_extract(payload_json, '$.requestId') IN (SELECT value FROM json_each(${encodeIdList(filter.turnItemRequestIds)}))`}
         ${filter?.turnItemTypes === undefined ? sql`` : sql`AND type IN (SELECT value FROM json_each(${encodeIdList(filter.turnItemTypes)}))`}
         ${filter?.turnItemStatuses === undefined ? sql`` : sql`AND status IN (SELECT value FROM json_each(${encodeIdList(filter.turnItemStatuses)}))`}
+        ${filter?.turnItemsAfterOrdinal === undefined ? sql`` : sql`AND ordinal > ${filter.turnItemsAfterOrdinal}`}
         ${filter?.turnItemRunId === undefined ? sql`` : sql`AND run_id = ${filter.turnItemRunId}`}
         ${filter?.turnItemNodeIds === undefined ? sql`` : sql`AND node_id IN (SELECT value FROM json_each(${encodeIdList(filter.turnItemNodeIds)}))`}
         ${filter?.turnItemRunIds === undefined ? sql`` : turnItemRunIdsMatch(threadId, filter.turnItemRunIds)}
@@ -5859,6 +5862,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           (fields === undefined || fields.includes("turnItems")) &&
           filter?.turnItemRequestIds === undefined &&
           filter?.turnItemStatuses === undefined &&
+          filter?.turnItemsAfterOrdinal === undefined &&
           filter?.turnItemRunId === undefined &&
           filter?.turnItemRunIds === undefined &&
           filter?.turnItemNodeIds === undefined &&

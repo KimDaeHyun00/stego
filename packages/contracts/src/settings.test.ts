@@ -523,6 +523,13 @@ describe("ServerSettings workflowsEnabled default", () => {
     expect(decodeServerSettingsPatch({ ponytail: false })).toEqual({ ponytail: false });
   });
 
+  it("enables Stego Playbook by default and preserves an explicit opt-out", () => {
+    expect(decodeServerSettings({}).playbook).toBe(true);
+    const disabled = decodeServerSettings({ playbook: false });
+    expect(decodeServerSettings(encodeServerSettings(disabled)).playbook).toBe(false);
+    expect(decodeServerSettingsPatch({ playbook: false })).toEqual({ playbook: false });
+  });
+
   it("defaults workflowsEnabled to true and preserves explicit false overrides", () => {
     expect(DEFAULT_SERVER_SETTINGS.workflowsEnabled).toBe(true);
     expect(decodeServerSettings({}).workflowsEnabled).toBe(true);

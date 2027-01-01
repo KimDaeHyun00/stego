@@ -1072,10 +1072,10 @@ const make = Effect.gen(function* () {
     });
     const renderedInput = renderBotPreamble({
       ...home,
-      ponytail: yield* settingsService.getSettings.pipe(
-        Effect.map((s) => s.ponytail),
-        Effect.orElseSucceed(() => false),
-      ),
+      ...(yield* settingsService.getSettings.pipe(
+        Effect.map(({ ponytail, playbook }) => ({ ponytail, playbook })),
+        Effect.orElseSucceed(() => ({ ponytail: false, playbook: false })),
+      )),
       bot,
       task: inputTask,
       memory: compactBotMemoryIndex(home.memory),

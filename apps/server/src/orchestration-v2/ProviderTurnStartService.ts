@@ -2764,12 +2764,18 @@ export const layer: Layer.Layer<
         ? []
         : guidanceFor(providerMessage.text, {
             ...(yield* serverSettings.getSettings.pipe(
-              Effect.map(({ ponytail, visualChecks }) => ({
+              Effect.map(({ ponytail, playbook, visualChecks }) => ({
                 ponytail,
+                playbook,
                 visualChecks: providerMessage.createdBy === "user" && visualChecks,
               })),
-              Effect.orElseSucceed(() => ({ ponytail: false, visualChecks: false })),
+              Effect.orElseSucceed(() => ({
+                ponytail: false,
+                playbook: false,
+                visualChecks: false,
+              })),
             )),
+            helper: providerMessage.createdBy !== "user",
             skills: (Option.isNone(providerRegistry)
               ? []
               : yield* providerRegistry.value.getProviders

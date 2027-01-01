@@ -8,6 +8,21 @@ Stego separates **device preferences** (saved locally per browser/device, like A
 
 Stego builds the rules into its server. It does not install hooks, slash commands or files in your repository or other apps. Disabling the switch stops new injections. Start a new thread to discard earlier instructions. A plugin you installed separately in a provider keeps its own settings.
 
+## Playbook
+
+**Settings → Labs → Playbook** is on by default for each supporting Stego environment. It gives every agent the same way of working, whichever provider runs it, after the ideas of [pstack](https://github.com/cursor/plugins/tree/main/pstack).
+
+- **Small jobs stay quick**: A question or an edit of a few lines is done right away, without a plan or a task list.
+- **Normal jobs**: A goal, a short task list, the work and a check. Bugs, features, speed and cleanups each have their own order.
+- **Large jobs** (about 20 files or 1,000 lines): Also a second look by an agent of another provider, if you have one.
+- **Few questions**: Agents decide what they can look up, try or undo. They ask once, and only when a wrong guess would cost you.
+
+When a turn ends, Stego compares its record of the work with the playbook. It sends the agent back once, with a line in the thread, when it is certain that nothing ran after the last code edit or that a large change had no second look.
+
+Stego stays out of small edits, documents, pages and styles. It also stays out when the answer asks you something, when other work or a message still waits, while a goal is active, and in scheduled, guest, bot, swarm and workflow turns. A command or tool it does not know counts as a check, and files an agent changes through shell commands are not in the record.
+
+Disabling the switch stops both parts. Start a new thread to discard earlier instructions.
+
 ## Scope and inheritance
 
 Use the **"Applying settings for …"** selector at the top of Settings (web/desktop) or the header filter (mobile) to choose which **environment(s)** and **project** you are editing:

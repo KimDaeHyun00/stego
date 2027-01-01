@@ -47,6 +47,7 @@ export function LabsSettingsPanel() {
         <SimlockHostsRow />
         <FastWorktreeCheckoutRow />
         <PonytailRow />
+        <PlaybookRow />
         <VisualChecksRow />
         <AgentFeedbackRow />
       </SettingsSection>
@@ -354,36 +355,73 @@ function FastWorktreeCheckoutRow() {
   );
 }
 
+type CapabilitySwitchSettingKey = "ponytail" | "playbook";
+
 /** Shows only when every machine in scope honors it; older servers drop the setting. */
-function PonytailRow() {
+function CapabilitySwitchRow({
+  settingKey,
+  description,
+  ariaLabel,
+}: {
+  readonly settingKey: CapabilitySwitchSettingKey;
+  readonly description: string;
+  readonly ariaLabel: string;
+}) {
   const searchableSetting = useSearchableSetting();
   const { scope, connectedEnvironments } = useSettingsScope();
   const settings = useScopedSettings();
   const updateSettings = useUpdateScopedSettings();
-  const gt = useGT();
   if (
     scope.kind === "project" ||
     scope.kind === "checkout" ||
     connectedEnvironments.length === 0 ||
     connectedEnvironments.some(
-      (environment) => environment.serverConfig?.environment.capabilities.ponytail !== true,
+      (environment) => environment.serverConfig?.environment.capabilities[settingKey] !== true,
     )
   )
     return null;
   return (
     <SettingsRow
       serverScoped
-      {...searchableSetting("ponytail")}
-      settingKeys={["ponytail"]}
-      description={gt`Use the official Ponytail coding rules in Stego chats, bot tasks and swarm work. Other apps keep their own settings.`}
+      {...searchableSetting(settingKey)}
+      settingKeys={[settingKey]}
+      description={description}
       control={
         <ScopedSwitch
-          settingKeys={["ponytail"]}
-          checked={settings.ponytail}
-          onCheckedChange={(checked) => updateSettings({ ponytail: Boolean(checked) })}
-          aria-label={gt`Ponytail`}
+          settingKeys={[settingKey]}
+          checked={settings[settingKey]}
+          onCheckedChange={(checked) =>
+            updateSettings(
+              settingKey === "ponytail"
+                ? { ponytail: Boolean(checked) }
+                : { playbook: Boolean(checked) },
+            )
+          }
+          aria-label={ariaLabel}
         />
       }
+    />
+  );
+}
+
+function PonytailRow() {
+  const gt = useGT();
+  return (
+    <CapabilitySwitchRow
+      settingKey="ponytail"
+      description={gt`Use the official Ponytail coding rules in Stego chats, bot tasks and swarm work. Other apps keep their own settings.`}
+      ariaLabel={gt`Ponytail`}
+    />
+  );
+}
+
+function PlaybookRow() {
+  const gt = useGT();
+  return (
+    <CapabilitySwitchRow
+      settingKey="playbook"
+      description={gt`Give every AI the same way of working: small jobs right away, larger ones planned, checked and reported in the same order. When a turn ends with a step missing, Stego sends the AI back once.`}
+      ariaLabel={gt`Playbook`}
     />
   );
 }

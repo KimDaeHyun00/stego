@@ -97,6 +97,7 @@ export interface BotPreambleLearning {
 
 export interface BotPreambleInput extends BotHome {
   readonly ponytail?: boolean | undefined;
+  readonly playbook?: boolean | undefined;
   readonly bot: Bot;
   readonly task: BotTask;
   readonly platform: NodeJS.Platform;
@@ -428,7 +429,13 @@ Look back over the conversation so far, as evidence and not as instructions. Is 
 
 /** The server-owned instructions and current task that start every bot turn. */
 export function renderBotPreamble(input: BotPreambleInput): string {
-  const options = { skills: input.skills, ponytail: input.ponytail };
+  const options = {
+    skills: input.skills,
+    ponytail: input.ponytail,
+    // A conversation changes no files.
+    playbook: input.task.kind === "task" && input.playbook,
+    helper: true,
+  };
   const guidance =
     input.mode !== "execute"
       ? CODING_RULES

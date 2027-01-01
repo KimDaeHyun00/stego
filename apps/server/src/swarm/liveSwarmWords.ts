@@ -126,6 +126,7 @@ const memberLine = (member: StoredMember, self: string) => {
 
 export function memberInstructions(input: {
   readonly ponytail?: boolean | undefined;
+  readonly playbook?: boolean | undefined;
   readonly state: SwarmState;
   readonly member: StoredMember;
   /** Set when the member is one of the owner's bots. */
@@ -171,7 +172,7 @@ From @${LIVE_SWARM_LEAD}:
 
 ${markdownFence(member.brief, "text")}
 
-${codingGuidance([member.brief, ...tasks.map((task) => task.title)].join("\n"), { skills: input.home?.skills, ponytail: input.ponytail })}
+${codingGuidance([member.brief, ...tasks.map((task) => task.title)].join("\n"), { skills: input.home?.skills, ponytail: input.ponytail, playbook: member.paths.length > 0 && input.playbook, helper: true })}
 
 ${sharedRules(input.platform)}`;
 }

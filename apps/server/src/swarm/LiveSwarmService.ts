@@ -1109,10 +1109,10 @@ const make = Effect.gen(function* () {
             platform,
           })
         : memberInstructions({
-            ponytail: yield* settings.getSettings.pipe(
-              Effect.map((s) => s.ponytail),
-              Effect.orElseSucceed(() => false),
-            ),
+            ...(yield* settings.getSettings.pipe(
+              Effect.map(({ ponytail, playbook }) => ({ ponytail, playbook })),
+              Effect.orElseSucceed(() => ({ ponytail: false, playbook: false })),
+            )),
             state,
             member,
             home: own === undefined ? null : yield* homeOf(own),

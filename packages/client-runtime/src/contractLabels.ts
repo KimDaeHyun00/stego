@@ -8,6 +8,7 @@ import {
   managedCapabilityDenial as contractsManagedCapabilityDenial,
   managedUpdatesDenial as contractsManagedUpdatesDenial,
   type ManagedPolicySummary,
+  PLAYBOOK_FOLLOW_UP_SUMMARY,
   type ProjectCloneSnapshot,
   type ProjectCloneStage,
   type ProviderRuntimeModeLimit,
@@ -45,6 +46,13 @@ const RUN_STOP_REASON_LABELS: Readonly<Record<string, string>> = {
 export function runStopReasonLabel(reason: string, resolve: M = mFallback): string {
   const label = RUN_STOP_REASON_LABELS[reason];
   return label === undefined ? reason : resolve(label);
+}
+
+/** A provider's own summary shows as written. */
+export function notificationSummaryLabel(summary: string, resolve: M = mFallback): string {
+  return summary === PLAYBOOK_FOLLOW_UP_SUMMARY
+    ? resolve(msg("Stego asked for a step that was missing"))
+    : summary;
 }
 
 const PROJECT_CLONE_STAGE_LABELS: Record<ProjectCloneStage, string | Msg> = {

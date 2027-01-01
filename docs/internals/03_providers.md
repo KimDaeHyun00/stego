@@ -127,5 +127,13 @@ Traps that have broken multiple adapters:
 - They travel as inline context, not `appContext`, which adapters label as untrusted app text.
 - Skills are named only when the provider snapshot lists them as enabled and agent-invocable.
 - Each part goes once per native session and again after ten runs, in case compaction dropped it.
+- The playbook (`playbook` setting) is one text for every provider: size the job first, then the order
+  for its kind and a check after the last edit. Every session pays for it, so keep it near 2 KB.
+  Delegates, bots at work and swarm members that own files get it without the second look and the
+  report.
+- [`PlaybookFollowUp`](../../apps/server/src/orchestration-v2/PlaybookFollowUp.ts) compares the record
+  of a finished request with it and sends the agent back at most once per user message. It reads
+  recorded facts and asks no model. A false alarm costs the user a whole turn, so it acts only when
+  certain: what it does not know counts as a check.
 - `visualChecks` is the only thing that lets this text ask for browser work. The
   `br-guard-unasked-edit-cli-world` eval guards the default.
