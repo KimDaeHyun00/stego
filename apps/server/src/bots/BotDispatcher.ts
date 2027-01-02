@@ -2351,9 +2351,10 @@ const make = Effect.gen(function* () {
       }
       invalidatedProjects.add(reviewProjectId);
       const nextRound = row.review_round + 1;
-      if (nextRound >= MAX_REVIEW_ROUNDS) {
+      if (nextRound >= MAX_REVIEW_ROUNDS || row.review_outcome === "cancelled") {
         // The rounds are spent: closing unverified is honest about a verdict the work never
         // earned, and the owner reads the open disagreement instead of funding a third loop.
+        // Whoever stopped the review did not ask for the work to be done again either.
         yield* sql`
           UPDATE bot_tasks
           SET status = 'done',

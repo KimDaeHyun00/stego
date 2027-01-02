@@ -225,9 +225,25 @@ vi.mock("./BotWorkPanel", () => ({
 }));
 vi.mock("./BotRightPanel", () => ({ BotRightPanel: () => null }));
 vi.mock("./BotComposer", () => ({
-  BotComposer: ({ onStartSwarm }: { readonly onStartSwarm?: typeof state.onStartSwarm }) => {
+  BotComposer: ({
+    onStartSwarm,
+    runningTask,
+    onStop,
+  }: {
+    readonly onStartSwarm?: typeof state.onStartSwarm;
+    readonly runningTask: BotTask | null;
+    readonly onStop: (task: BotTask) => void;
+  }) => {
     state.onStartSwarm = onStartSwarm;
-    return <div data-testid="composer-stub" />;
+    return (
+      <div data-testid="composer-stub">
+        {runningTask === null ? null : (
+          <button type="button" onClick={() => onStop(runningTask)}>
+            {`Stop ${runningTask.id}`}
+          </button>
+        )}
+      </div>
+    );
   },
 }));
 vi.mock("./BotModelPicker", () => ({ BotModelPicker: () => null }));
@@ -574,6 +590,17 @@ describe("BotDetailView trying again", () => {
     state.onRetry!(failed);
     await expect.poll(() => state.enqueue).toHaveBeenCalledOnce();
     expect(state.runRoutine).toHaveBeenCalledOnce();
+  });
+});
+
+describe("BotDetailView stopping work", () => {
+  it("leaves the composer its Stop while the work it stopped is still there", async () => {
+    reset();
+    state.tasks = [{ ...makeWorkTask(), threadId: ThreadId.make("thread-work") }];
+    await using screen = await mountDetail();
+    const stop = screen.getByRole("button", { name: `Stop ${taskId}` });
+    await userEvent.click(stop);
+    expect(stop.query()).not.toBeNull();
   });
 });
 

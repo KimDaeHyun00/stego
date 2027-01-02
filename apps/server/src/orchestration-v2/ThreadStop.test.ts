@@ -1,6 +1,7 @@
 import { assert, it } from "@effect/vitest";
 import { AgentScope } from "@stego-dev/shared/AgentScope";
 import {
+  BotId,
   BotTaskId,
   CommandId,
   ContextTransferId,
@@ -28,12 +29,14 @@ import * as Fiber from "effect/Fiber";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
+import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 import * as EventStore from "./EventStore.ts";
 import * as TestClock from "effect/testing/TestClock";
 
+import { watchBotStops } from "../bots/botStops.ts";
 import * as BotTaskInputs from "../bots/BotTaskInputs.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -49,7 +52,9 @@ import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as ProviderSessionManager from "./ProviderSessionManager.ts";
 import { pendingStoppedDelegatedTasks } from "./RestartBackgroundNote.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
+import { type CapturedTurn, makeCapturingCodexAdapter } from "./testkit/CapturingCodexAdapter.ts";
 import * as ProviderReplayHarness from "./testkit/ProviderReplayHarness.ts";
+import { watchDomainEvent } from "./testkit/watchDomainEvent.ts";
 import { checkpointWorkspace } from "@stego-dev/provider-testing/replayWorkspace";
 import type * as ProviderAdapter from "@stego-dev/provider-core/server/ProviderAdapter";
 
@@ -63,26 +68,28 @@ const adapter = {
   openSession: () => Effect.die("Runs here never reach a provider"),
 } as ProviderAdapter.ProviderAdapterV2["Service"];
 const layerDatabase = SqlitePersistence.layerMemory;
-const layerTest = ThreadManagementService.layer.pipe(
-  Layer.provideMerge(
-    Layer.mergeAll(
-      layerDatabase,
-      ProjectionStore.layer.pipe(
-        Layer.provide(NodeCrypto.layerDigest),
-        Layer.provide(layerDatabase),
-      ),
-      EventStore.layer.pipe(Layer.provide(layerDatabase)),
-      EffectOutbox.layer.pipe(Layer.provide(layerDatabase)),
-      ProviderReplayHarness.layerWithRegistry(
-        { name: "thread-stop" },
-        ProviderAdapterRegistry.layerFromAdapters([adapter]),
-        { databaseLayer: layerDatabase, runEffectWorker: false },
+const layerWithAdapter = (adapter: ProviderAdapter.ProviderAdapterV2["Service"]) =>
+  ThreadManagementService.layer.pipe(
+    Layer.provideMerge(
+      Layer.mergeAll(
+        layerDatabase,
+        ProjectionStore.layer.pipe(
+          Layer.provide(NodeCrypto.layerDigest),
+          Layer.provide(layerDatabase),
+        ),
+        EventStore.layer.pipe(Layer.provide(layerDatabase)),
+        EffectOutbox.layer.pipe(Layer.provide(layerDatabase)),
+        ProviderReplayHarness.layerWithRegistry(
+          { name: "thread-stop" },
+          ProviderAdapterRegistry.layerFromAdapters([adapter]),
+          { databaseLayer: layerDatabase, runEffectWorker: false },
+        ),
       ),
     ),
-  ),
-  Layer.provideMerge(ServerSettings.layerTest()),
-  Layer.provideMerge(CommandReceiptStore.layer.pipe(Layer.provide(layerDatabase))),
-);
+    Layer.provideMerge(ServerSettings.layerTest()),
+    Layer.provideMerge(CommandReceiptStore.layer.pipe(Layer.provide(layerDatabase))),
+  );
+const layerTest = layerWithAdapter(adapter);
 
 const encodeEffectRequest = Schema.encodeSync(Schema.fromJsonString(OrchestrationEffectRequestV2));
 
@@ -92,13 +99,14 @@ const pullRequest = (number: number) => ({
   number,
 });
 
-const createWatchingThread = (threadId: ThreadId, number: number) =>
+const createWatchingThread = (threadId: ThreadId, number: number, botId?: BotId) =>
   Effect.gen(function* () {
     const orchestrator = yield* Orchestrator.OrchestratorV2;
     yield* orchestrator.dispatch({
       type: "thread.create",
       commandId: CommandId.make(`create:${threadId}`),
       threadId,
+      ...(botId === undefined ? {} : { botId }),
       projectId: ProjectId.make("project:thread-stop"),
       title: threadId,
       modelSelection,
@@ -1748,6 +1756,84 @@ it.effect("an unanswered Stop is flagged until Force stop ends the run with its 
     });
     assert.lengthOf(late.storedEvents, 0);
   }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("only a bot's turn is ended by force when its AI does not answer Stop", () =>
+  Effect.gen(function* () {
+    const live = makeCapturingCodexAdapter(yield* Ref.make<ReadonlyArray<CapturedTurn>>([]), {
+      response: "",
+      modelSelection,
+      holdTurn: Effect.never,
+    });
+    const layerDeaf = layerWithAdapter({
+      ...live,
+      openSession: (input) =>
+        live
+          .openSession(input)
+          .pipe(Effect.map((session) => ({ ...session, interruptTurn: () => Effect.never }))),
+    });
+    yield* Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+      yield* watchBotStops;
+      const botId = BotId.make("bot:stopped");
+      const code = ThreadId.make("thread:code-deaf");
+      const answering = ThreadId.make("thread:bot-answering");
+      const deaf = ThreadId.make("thread:bot-deaf");
+      const unreached = ThreadId.make("thread:bot-unreached");
+      for (const [index, threadId] of [code, answering, deaf, unreached].entries()) {
+        yield* createWatchingThread(threadId, 8 + index, threadId === code ? undefined : botId);
+        const running = yield* watchDomainEvent(
+          (event) =>
+            event.threadId === threadId &&
+            event.type === "provider-turn.updated" &&
+            event.payload.status === "running",
+        );
+        yield* send(threadId, "work", "start_immediately");
+        yield* worker.drain();
+        yield* Fiber.join(running);
+      }
+      const stop = (threadId: ThreadId) =>
+        orchestrator.dispatch({
+          type: "thread.stop",
+          commandId: CommandId.make(`stop:${threadId}`),
+          threadId,
+        });
+
+      // This one answers, and its next turn has begun by the time the others are given up on.
+      yield* stop(answering);
+      const [turn] = (yield* orchestrator.getThreadProjection(answering)).providerTurns;
+      yield* orchestrator.dispatch({
+        type: "thread.background-work.settle",
+        commandId: CommandId.make("answer:stop"),
+        threadId: answering,
+        providerThreadId: turn!.providerThreadId,
+        providerTurnId: turn!.id,
+        reason: "Stopped by user",
+      });
+      yield* send(answering, "next", "start_immediately");
+      const ended = yield* Effect.forEach([deaf, unreached], (threadId) =>
+        watchDomainEvent(
+          (event) =>
+            event.threadId === threadId &&
+            event.type === "run.updated" &&
+            event.payload.status === "interrupted",
+        ),
+      );
+      yield* stop(code);
+      yield* stop(deaf);
+      yield* Effect.forEach([answering, code, deaf], () => Effect.forkScoped(worker.drain()));
+      yield* stop(unreached);
+
+      yield* TestClock.adjust("9 seconds");
+      assert.deepEqual((yield* threadState(deaf)).runs, ["running"]);
+      assert.deepEqual((yield* threadState(unreached)).runs, ["running"]);
+      yield* TestClock.adjust("2 seconds");
+      yield* Effect.forEach(ended, Fiber.join);
+      assert.deepEqual((yield* threadState(answering)).runs, ["interrupted", "starting"]);
+      assert.deepEqual((yield* threadState(code)).runs, ["running"]);
+    }).pipe(Effect.provide(layerDeaf));
+  }),
 );
 
 it.effect.each(["Stop", "Force stop"] as const)(

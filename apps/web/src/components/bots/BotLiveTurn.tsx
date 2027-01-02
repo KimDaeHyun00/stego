@@ -27,7 +27,13 @@ import type { DotMatrixMark } from "../dotMatrix.logic";
 import type { WorkEntryIconName } from "../chat/TimelineToolActivityIcon";
 import { workEntryIconName } from "../chat/TimelineWorkEntryRow.logic";
 import { formatWorkingTimerNow } from "../chat/TimelineWorkGroupRows.logic";
-import { isPlanningRun, taskHelpers, taskRuns } from "./BotConversation.logic";
+import {
+  isPlanningRun,
+  stoppedAtMs,
+  STOPPING_MAX_MS,
+  taskHelpers,
+  taskRuns,
+} from "./BotConversation.logic";
 import { useBotWaitText } from "./BotFailure";
 import { BotLiveText } from "./BotLiveText";
 import { botDoingLabel } from "./BotWorkSteps.logic";
@@ -66,9 +72,9 @@ export function stepMark(icon: WorkEntryIconName): DotMatrixMark {
 export type BotLiveTurn = {
   /**
    * `starting` until the words have reached the model: its engine may still have to come up.
-   * `waiting` is for the owner, unless a step says for whom.
+   * `waiting` is for the owner, unless a step says for whom. `stopping` lasts from Stop to the end.
    */
-  readonly phase: "starting" | "thinking" | "writing" | "working" | "waiting";
+  readonly phase: "starting" | "thinking" | "writing" | "working" | "waiting" | "stopping";
   readonly step: BotLiveStep | null;
   readonly textItemId: string | undefined;
   /** What the item held when its row was built; live text replaces it as it streams. */
@@ -140,6 +146,12 @@ export function useBotLiveTurn(
       ? DateTime.toEpochMillis(current.requestedAt) + TOLD_AFTER_MS
       : null,
   );
+  // A Stop is never for work that was set aside: that one is taken out of the line.
+  const stoppedAt =
+    current === undefined || structure === null || task?.status === "queued"
+      ? null
+      : stoppedAtMs(current, structure.projection.turnItems);
+  const wentOn = useDeadlinePassed(stoppedAt === null ? null : stoppedAt + STOPPING_MAX_MS);
   const runIds = new Set(runs.map((run) => run.id));
   const own = rows.filter(
     ({ item }) => item.runId !== null && runIds.has(item.runId) && item.type !== "user_message",
@@ -153,6 +165,8 @@ export function useBotLiveTurn(
     lastText?.type === "assistant_message"
       ? { textItemId: lastText.id, rowText: lastText.text, sent }
       : { textItemId: undefined, rowText: "", sent };
+  if (stoppedAt !== null && !wentOn)
+    return { phase: "stopping", step: { label: gt`Stopping…`, mark: "stopped" }, ...reply };
   if (waitText !== null)
     return { phase: "waiting", step: { label: waitText, mark: "paused" }, ...reply };
   if (inLine)
@@ -280,7 +294,8 @@ export function BotLiveActivity({
       <span key={label} className="min-w-0 truncate motion-safe:animate-label-in">
         {live.phase === "waiting" ? label : <BotLiveText className="truncate">{label}</BotLiveText>}
       </span>
-      {startedAt === null ? null : (
+      {/* The time of the whole work would read as how long stopping it takes. */}
+      {startedAt === null || live.phase === "stopping" ? null : (
         <WorkElapsed
           startedAt={startedAt}
           environmentId={environmentId}

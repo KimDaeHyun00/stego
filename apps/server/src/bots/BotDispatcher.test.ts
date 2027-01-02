@@ -3601,6 +3601,59 @@ it.effect.each(["rejects it", "never starts"])(
     }).pipe(Effect.provide(NodeServices.layer)),
 );
 
+it.effect("work whose review somebody stops ends there instead of starting again", () =>
+  Effect.gen(function* () {
+    const baseDir = yield* makeTempBaseDir();
+    const finishRuns = yield* Deferred.make<void>();
+    const launches = yield* Ref.make<ReadonlyArray<ThreadLaunchService.ThreadLaunchInput>>([]);
+    const sends = yield* Ref.make<ReadonlyArray<ThreadManagementService.ThreadManagementSendInput>>(
+      [],
+    );
+    const layer = makeTestLayer({
+      baseDir,
+      finishRuns,
+      launches,
+      sends,
+      terminalStatus: "completed",
+      // The review stays in line until somebody takes it out.
+      refusal: (text) =>
+        text.startsWith("Review")
+          ? new PooldClient.PoolExhausted({
+              poolId: "used-up",
+              threadId,
+              nextAvailableAtMs: 60 * 60_000,
+            })
+          : undefined,
+    });
+
+    yield* Effect.gen(function* () {
+      const bots = yield* BotService.BotService;
+      const dispatcher = yield* BotDispatcher.BotDispatcher;
+      const { bot } = yield* bots.create(
+        yield* decodeCreate({ name: "Ada", projectId, reviewGate: true }),
+      );
+      yield* enqueue(bots, { botId: bot.id, prompt: "ship the feature" });
+      yield* Deferred.succeed(finishRuns, undefined);
+      yield* dispatcher.drain;
+      const [, review] = (yield* bots.listTasks({ botId: bot.id })).tasks;
+      assert.strictEqual(review?.kind, "review");
+
+      yield* bots.cancelTask({ id: review!.id });
+      yield* dispatcher.drain;
+
+      const { tasks } = yield* bots.listTasks({ botId: bot.id });
+      assert.deepStrictEqual(
+        tasks.map(({ status, outcome }) => [status, outcome]),
+        [
+          ["done", "completed_unverified"],
+          ["cancelled", "cancelled"],
+        ],
+      );
+      assert.strictEqual((yield* Ref.get(sends)).length, 0);
+    }).pipe(Effect.provide(layer));
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
 it.effect("the review prompt distinguishes read-only routines from code-change tasks", () =>
   Effect.gen(function* () {
     const baseDir = yield* makeTempBaseDir();
