@@ -10069,6 +10069,8 @@
   "670d029ec64ebfe1": "Google möchte, dass du dein Konto bestätigst, bevor ich weitermachen kann.",
   "a88a8bd4dee7112b": "Mit den aktuellen Einstellungen ließ sich das nicht starten.",
   "b84a2ba3409d741d": "Mein KI-Dienst hatte ein Problem, deshalb ist das noch nicht fertig.",
+  "7013e04bced15ce1": "Ich warte, bis ich dran bin",
+  "95eaad5a6a1d034a": ["Ich warte bis ", ["time"], " und mache dann weiter"],
   "a1dd183ccbfee6dc": "Etwas ist dazwischengekommen. Ich versuche es von selbst noch einmal",
   "64b0c37c680044f2": "Kontingent aufgebraucht. Ich mache weiter, sobald wieder etwas frei ist",
   "b00622e394091cb0": ["Kontingent aufgebraucht. Weiter geht es spätestens: ", ["time"]],
@@ -10212,6 +10214,7 @@
       }
     ]
   ],
+  "dae119349d6af01d": "Ich warte auf etwas, das im Hintergrund läuft",
   "cd593be2ebe7f3b3": "Schreibt einen Plan",
   "0eb5c38a1e9afea6": "Schreibt",
   "254cca2ba9f9dc24": "Legt los",

@@ -7,7 +7,7 @@ import type { ReactNode } from "react";
 
 import { DotMatrix } from "../DotMatrix";
 import { isLiveTask, taskDurationMs, taskTitle } from "./BotConversation.logic";
-import { BotFailureText, useBotFailureText } from "./BotFailure";
+import { BotFailureText, useBotFailureText, useBotWaitText } from "./BotFailure";
 import { BotMarkdown } from "./BotFiles";
 import { BotLiveActivity, useBotLiveTurn } from "./BotLiveTurn";
 import { FoldingText, MessageTime } from "./BotMessage";
@@ -43,6 +43,7 @@ function WorkStatus({
     running ? task : null,
     running && task.threadId !== null ? scopeThreadRef(environmentId, task.threadId) : null,
   );
+  const waitText = useBotWaitText(task);
   const outcome = useBotOutcome(task, waitingOnOwner);
   if (running) {
     return (
@@ -60,13 +61,17 @@ function WorkStatus({
     const reviewing = task.status === "reviewing";
     return (
       <>
-        <DotMatrix mark={planReady ? "approve" : reviewing ? "scanning" : "queued"} />
+        <DotMatrix
+          mark={
+            planReady ? "approve" : reviewing ? "scanning" : waitText === null ? "queued" : "paused"
+          }
+        />
         <span className={planReady ? "text-warning-foreground" : "text-secondary-label"}>
           {planReady
             ? gt`Plan ready for approval`
             : reviewing
               ? gt`Being checked by a fresh reviewer.`
-              : gt({ context: "bot task status" })`Queued`}
+              : (waitText ?? gt({ context: "bot task status" })`Queued`)}
         </span>
       </>
     );

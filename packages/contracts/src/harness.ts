@@ -1,6 +1,6 @@
 import * as Schema from "effect/Schema";
 
-import { TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { IsoDateTime, TrimmedNonEmptyString } from "./baseSchemas.ts";
 
 export const COMPLETION_RECEIPT_SUMMARY_MAX_LENGTH = 600;
 export const COMPLETION_RECEIPT_DETAIL_MAX_LENGTH = 1_200;
@@ -27,5 +27,7 @@ export const CompletionReceipt = Schema.Struct({
   summary: TrimmedNonEmptyString.check(Schema.isMaxLength(COMPLETION_RECEIPT_SUMMARY_MAX_LENGTH)),
   verification: Schema.NullOr(CompletionReceiptText),
   remainingRisks: Schema.NullOr(CompletionReceiptText),
+  /** When a bot goes on by itself with work whose rest can only be done later. */
+  continueAt: Schema.optionalKey(Schema.NullOr(IsoDateTime)),
 });
 export type CompletionReceipt = typeof CompletionReceipt.Type;

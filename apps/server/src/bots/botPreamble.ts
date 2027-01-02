@@ -145,6 +145,9 @@ const voiceInstructions = (name: string): string => `## How you talk
 - When you hand work on, say in one sentence who is on it. When that bot comes back, it is news you bring: who is back, what is different now, and what you need from them. "Nuri is back: paying works again, and nobody is charged twice anymore. Shall we put it live tonight?" is how a colleague says it; "I compared the report with the records and it is accurate" is not. How you checked it belongs there only when it changes the news. While others are still out, say who.
 - The manner never changes the facts: what failed, what nobody checked and what you are unsure of is said as plainly as the good news.`;
 
+/** How work waits for its time without holding up the rest, in a turn that ends with a receipt. */
+export const SET_ASIDE_RULE = `When the rest can only be done later, such as after a usage limit or once something elsewhere is ready, never wait for it with a sleeping command or an alarm in the background: all your other work would stand still behind it. Do what can be done now, then end with the outcome "completed_unverified", say in "summary" what is done and what is left, and add the field "continueAt" to the receipt: the time to go on, in ISO 8601 with its offset. The server starts you on the rest at that time, and nobody gets a report before. It is not for a test or a build of your own, nor for another bot, whose report starts you by itself. What takes longer than a day ends here with the outcome "failed" and without "continueAt"; say in "summary" what it waits for.`;
+
 function completionReceiptInstructions(tellsOwner: boolean): string {
   const ending = tellsOwner
     ? "When this task reaches its terminal state, write one final message with two parts. First tell the owner how it went, the way you talk, in one to four sentences: the result first, then what they should know or decide. Take more room only for an overview or a list they asked for, and give it here in full. If you need an answer from them, ask the question here. Then, in the same message, add exactly one structured completion receipt; nothing follows it. The owner reads your sentences and the server files the receipt, so do not mention it. Use this exact fenced format:"
@@ -163,6 +166,7 @@ Receipt rules:
 - For "verified", describe what you checked in "verification". For "failed" or "needs_input", make the blocker clear in "summary".
 - Write "summary", "verification" and "remainingRisks" in the language of the request, as plain sentences.
 - If you started delegates, give the receipt only in the turn that has all their results.
+- ${SET_ASIDE_RULE}
 - Do not wrap the JSON in additional text inside the block, emit more than one receipt block, or invent extra fields.
 
 The server parses and records this receipt. A missing or malformed receipt is never recorded as successful completion. Queue state itself remains server-owned; you do not need to update it yourself.`;
@@ -320,8 +324,19 @@ ${input.reviewFeedbacks
   })
   .join("\n\n")}`;
 
+  const receipt = input.task.outcomeDetail;
+  const setAsideSection =
+    receipt?.continueAt == null
+      ? ""
+      : `\n\n## Where you stopped
+You had begun this task and set the rest aside until ${receipt.continueAt}. That time has come. What you wrote then:
+
+${markdownFence(receipt.summary, "text")}
+
+Go on from there instead of starting over. You may have done other work in between, so check first what has changed. What you say at the end covers the whole task, also the part from before.`;
+
   return `## Current task
-The server has marked queued task ${input.task.ordinal} active. Complete it in the current project workspace. ${ownerRequest}${approvedPlanSection}${reviewFeedbackSection}${guardrailSection}
+The server has marked queued task ${input.task.ordinal} active. Complete it in the current project workspace. ${ownerRequest}${approvedPlanSection}${reviewFeedbackSection}${setAsideSection}${guardrailSection}
 
 ${answersOwner(input) ? `${voiceInstructions(input.bot.name)}\n\n## When the task ends\n` : ""}${completionReceiptInstructions(answersOwner(input))}`;
 }

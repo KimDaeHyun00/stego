@@ -1,18 +1,25 @@
 import { useAtomValue } from "@effect/atom-react";
 import { deriveThreadActivityRun } from "@stego-dev/client-runtime/state/thread-execution";
 import { isOrchestrationV2WorkActive } from "@stego-dev/contracts";
+import { backgroundWorkHoldsCompletion } from "@stego-dev/shared/orchestrationV2PendingBackgroundWork";
 import { sentMessageFromToolItem } from "@stego-dev/shared/toolOutput";
 import type { BotTask, EnvironmentId, ScopedThreadRef } from "@stego-dev/contracts";
+import * as DateTime from "effect/DateTime";
 import { msg, part, plural, useGT, useMessages } from "gt-react";
 import { ChevronRightIcon } from "lucide-react";
 
+import { useDeadlinePassed } from "~/hooks/useDeadline";
 import type { MessageResolver } from "~/i18n/messages";
 import { tickTextContent } from "~/lib/tickTextContent";
 import { cn } from "~/lib/utils";
 import { observeVisibleAnimation } from "~/lib/visibleAnimation";
 import { deriveTimelineEntriesFromVisibleTurnItems } from "~/session-logic";
 import { isActiveRunStatus } from "~/state/bots";
-import { useQuietThreadProjection, useTimelineVisibleTurnItems } from "~/state/entities";
+import {
+  useQuietThreadProjection,
+  useQuietThreadShell,
+  useTimelineVisibleTurnItems,
+} from "~/state/entities";
 import { serverEnvironment } from "~/state/server";
 import { DotMatrix } from "../DotMatrix";
 import { claudeLimitNotice } from "../chat/claudeLimitNotice";
@@ -100,6 +107,8 @@ function liveStep(row: TurnRow, resolve: MessageResolver): BotLiveStep | null {
   };
 }
 
+const TOLD_AFTER_MS = 5_000;
+
 /** What the bot is doing for this task right now, read from the task's own runs. */
 export function useBotLiveTurn(
   task: BotTask | null,
@@ -108,6 +117,7 @@ export function useBotLiveTurn(
   const gt = useGT();
   const messages = useMessages();
   const structure = useQuietThreadProjection(threadRef);
+  const shell = useQuietThreadShell(threadRef);
   const rows = useTimelineVisibleTurnItems(threadRef);
   const providers = useAtomValue(
     serverEnvironment.configValueAtom(threadRef?.environmentId ?? null),
@@ -123,6 +133,13 @@ export function useBotLiveTurn(
             planning ||
             !isPlanningRun(run, structure.projection.runs, structure.projection.messages),
         );
+  const current = runs.at(-1);
+  // Every turn is in line for a moment before it starts.
+  const inLine = useDeadlinePassed(
+    current?.status === "queued"
+      ? DateTime.toEpochMillis(current.requestedAt) + TOLD_AFTER_MS
+      : null,
+  );
   const runIds = new Set(runs.map((run) => run.id));
   const own = rows.filter(
     ({ item }) => item.runId !== null && runIds.has(item.runId) && item.type !== "user_message",
@@ -138,14 +155,19 @@ export function useBotLiveTurn(
       : { textItemId: undefined, rowText: "", sent };
   if (waitText !== null)
     return { phase: "waiting", step: { label: waitText, mark: "paused" }, ...reply };
-  if (runs.at(-1)?.status === "waiting") return { phase: "waiting", step: null, ...reply };
-  const current = runs.at(-1);
+  if (inLine)
+    return {
+      phase: "waiting",
+      step: { label: gt`Waiting for my turn`, mark: "queued" },
+      ...reply,
+    };
+  if (current?.status === "waiting") return { phase: "waiting", step: null, ...reply };
   if (current?.status === "running" && last?.item.runId === current.id) {
     const label = claudeLimitNotice(last.item);
     if (label) return { phase: "waiting", step: { label, mark: "paused" }, ...reply };
   }
   const helping =
-    task === null || structure === null || isActiveRunStatus(runs.at(-1)?.status)
+    task === null || structure === null || isActiveRunStatus(current?.status)
       ? 0
       : taskHelpers(structure.projection, task.id).filter((helper) =>
           isOrchestrationV2WorkActive(helper.status),
@@ -160,9 +182,17 @@ export function useBotLiveTurn(
     )}`;
     return { phase: "waiting", step: { label, mark: "team" }, ...reply };
   }
+  // The shell lists what a turn left running only while no other turn runs.
+  if (backgroundWorkHoldsCompletion(shell?.pendingBackgroundTasks ?? []))
+    return {
+      phase: "waiting",
+      step: { label: gt`Waiting for something in the background`, mark: "paused" },
+      ...reply,
+    };
   // A finished message stays "writing" until something follows it or the turn settles, so the end
   // of a reply never flashes a thinking line.
-  if (last?.item.type === "assistant_message") return { phase: "writing", step: null, ...reply };
+  if (last?.item.type === "assistant_message" && last.item.runId === current?.id)
+    return { phase: "writing", step: null, ...reply };
   // Stego readies the workspace itself. Once that step is through, the engine still has to come up.
   const unanswered =
     last === undefined || (last.item.providerTurnId === null && last.item.status !== "running");
@@ -183,8 +213,6 @@ export function useBotLiveTurn(
   return { phase: step === null ? "thinking" : "working", step, ...reply };
 }
 
-const ELAPSED_VISIBLE_AFTER_MS = 5_000;
-
 export function WorkElapsed({
   startedAt,
   environmentId,
@@ -200,7 +228,7 @@ export function WorkElapsed({
       aria-hidden={inButton || undefined}
       ref={tickTextContent(
         (nowMs) =>
-          nowMs - Date.parse(startedAt) < ELAPSED_VISIBLE_AFTER_MS
+          nowMs - Date.parse(startedAt) < TOLD_AFTER_MS
             ? ""
             : formatWorkingTimerNow(startedAt, environmentId),
         true,

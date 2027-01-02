@@ -145,7 +145,7 @@ export function extractCompletionReceipt(text: string): CompletionReceiptExtract
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     return malformed("the receipt is not an object");
   }
-  const keys = Object.keys(value);
+  const keys = Object.keys(value).filter((key) => key !== "continueAt");
   if (keys.length !== RECEIPT_FIELDS.size || keys.some((key) => !RECEIPT_FIELDS.has(key))) {
     return malformed("the receipt fields do not match the completion receipt schema");
   }

@@ -188,6 +188,17 @@ describe("botActivity pending", () => {
     expect(classifyBotStatus(botActivity([failed, working]))).toBe("working");
   });
 
+  it("opens the turn that asks, not work set aside in the same thread", () => {
+    const threadId = ThreadId.make("thread:work");
+    const waits = botRuntimeWaits(
+      [shell({ id: threadId, hasPendingApprovals: true })],
+      EnvironmentId.make("env-1"),
+    );
+    const aside = task({ ordinal: 1, status: "queued", threadId });
+    const asks = task({ ordinal: 2, status: "active", threadId });
+    expect(botActivity([aside, asks], waits).pending?.id).toBe(asks.id);
+  });
+
   it("surfaces approval waits from standalone look-around scan shells even with no tasks", () => {
     const envId = EnvironmentId.make("env-1");
     const botId = BotId.make("bot:a");

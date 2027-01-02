@@ -9938,6 +9938,8 @@
   "670d029ec64ebfe1": "Google vill att du verifierar ditt konto innan jag kan fortsätta.",
   "a88a8bd4dee7112b": "Det gick inte att starta det här med de nuvarande inställningarna.",
   "b84a2ba3409d741d": "Min AI-tjänst stötte på ett problem, så det här är inte klart.",
+  "7013e04bced15ce1": "Väntar på min tur",
+  "95eaad5a6a1d034a": ["Jag väntar till ", ["time"], " och fortsätter sedan"],
   "a1dd183ccbfee6dc": "Något kom i vägen. Jag försöker igen av mig själv",
   "64b0c37c680044f2": "Slut på användning. Jag fortsätter så snart det finns utrymme",
   "b00622e394091cb0": ["Slut på användning. Jag fortsätter senast: ", ["time"]],
@@ -10077,6 +10079,7 @@
       }
     ]
   ],
+  "dae119349d6af01d": "Väntar på något som körs i bakgrunden",
   "cd593be2ebe7f3b3": "Skriver en plan",
   "0eb5c38a1e9afea6": "Skriver",
   "254cca2ba9f9dc24": "Sätter igång",

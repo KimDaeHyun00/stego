@@ -160,17 +160,23 @@ export function BotTurn({
   const streamed = useAssistantMessageText(threadRef, turn.textItemId);
   const failure = useBotFailureText(task);
   const verificationUrl = task.failureDetail?.verificationUrl;
-  // The engine's own words on what holds the work up, where the line above does not say it all.
-  const trouble =
-    live && task.failureDetail !== null && task.failureDetail.class !== "usage_limit"
-      ? task.failureDetail.message
-      : null;
   // A planning turn streams its plan in the agent's own markup; the card shows it once it is whole.
   const text = !live
     ? settledReplyText(task)
     : task.status === "planning"
       ? ""
       : replyWithSentMessages(turn.sent, liveReplyText(streamed ?? turn.rowText));
+  // The engine's own words on what holds the work up, where the line above does not say it all.
+  // What the bot itself put off, its reply has told.
+  const trouble =
+    !live ||
+    task.failureDetail === null ||
+    task.failureDetail.class === "usage_limit" ||
+    (task.failureDetail.code === "waits_until" && text !== "")
+      ? null
+      : task.failureDetail.message;
+  // Nothing runs for it while it is in line, so there is no time to count.
+  const startedAt = task.status === "queued" ? null : task.startedAt;
   const isWork = task.kind === "task";
   const openWork =
     onViewWork === undefined ? undefined : (opener: HTMLButtonElement) => onViewWork(task, opener);
@@ -215,7 +221,7 @@ export function BotTurn({
           <BotLiveActivity
             live={turn}
             planning={task.status === "planning"}
-            startedAt={task.startedAt}
+            startedAt={startedAt}
             environmentId={environmentId}
             onOpen={openWork}
           />
@@ -265,7 +271,7 @@ export function BotTurn({
             <BotLiveActivity
               live={turn}
               planning={false}
-              startedAt={task.startedAt}
+              startedAt={startedAt}
               environmentId={environmentId}
               onOpen={openWork}
             />
@@ -290,20 +296,21 @@ export function BotTurn({
           className={copies && learned === null ? "mt-6" : undefined}
         />
       )}
-      {threadRef === null ? null : (
-        <div className="w-full max-w-2xl min-w-0 empty:hidden">
-          <ChildThreadApprovals threadRef={threadRef} />
-        </div>
+      {/* What was set aside shares its thread with the work that goes on meanwhile. */}
+      {threadRef === null || task.status === "queued" ? null : (
+        <>
+          <div className="w-full max-w-2xl min-w-0 empty:hidden">
+            <ChildThreadApprovals threadRef={threadRef} />
+          </div>
+          <BotRequestCards
+            key={threadRef.threadId}
+            threadRef={threadRef}
+            botName={bot.name}
+            // A run that a helper woke asks here too, and it may belong to an earlier turn or to none.
+            taskId={null}
+          />
+        </>
       )}
-      {live && task.threadId !== null ? (
-        <BotRequestCards
-          key={task.threadId}
-          threadRef={scopeThreadRef(environmentId, task.threadId)}
-          botName={bot.name}
-          // A run that a helper woke asks here too, and it may belong to an earlier turn or to none.
-          taskId={null}
-        />
-      ) : null}
       {task.status === "reviewing" && exchange.reviews.length === 0 ? (
         <span
           ref={observeVisibleAnimation}

@@ -220,7 +220,7 @@ function LastRow({
         >
           {label}
         </span>
-        {task.startedAt === null || waiting ? null : (
+        {task.startedAt === null || waiting || task.status === "queued" ? null : (
           <WorkElapsed startedAt={task.startedAt} environmentId={environmentId} />
         )}
       </span>

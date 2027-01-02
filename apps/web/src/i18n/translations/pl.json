@@ -10969,6 +10969,8 @@
   "670d029ec64ebfe1": "Google wymaga weryfikacji Twojego konta, zanim przejdę dalej.",
   "a88a8bd4dee7112b": "Przy obecnych ustawieniach nie dało się tego uruchomić.",
   "b84a2ba3409d741d": "Moja usługa AI napotkała problem, więc nie udało mi się tego skończyć.",
+  "7013e04bced15ce1": "Czekam na swoją kolej",
+  "95eaad5a6a1d034a": ["Czekam. Wrócę do pracy: ", ["time"]],
   "a1dd183ccbfee6dc": "Coś stanęło na przeszkodzie. Spróbuję ponownie bez Twojej pomocy",
   "64b0c37c680044f2": "Wyczerpany limit. Wrócę do pracy, gdy tylko się odnowi",
   "b00622e394091cb0": ["Wyczerpany limit. Wrócę do pracy najpóźniej: ", ["time"]],
@@ -11110,6 +11112,7 @@
       }
     ]
   ],
+  "dae119349d6af01d": "Czekam na coś, co działa w tle",
   "cd593be2ebe7f3b3": "Pisze plan",
   "0eb5c38a1e9afea6": "Pisze",
   "254cca2ba9f9dc24": "Zaczyna pracę",

@@ -9838,6 +9838,8 @@
   "670d029ec64ebfe1": "Google wants you to verify your account before I can go on.",
   "a88a8bd4dee7112b": "This couldn't be started the way it is set up.",
   "b84a2ba3409d741d": "My AI service ran into a problem, so this isn't finished.",
+  "7013e04bced15ce1": "Waiting for my turn",
+  "95eaad5a6a1d034a": ["I'm waiting until ", ["time"], ", then I'll go on"],
   "a1dd183ccbfee6dc": "Something got in the way. I'll try again by myself",
   "64b0c37c680044f2": "Out of usage. I'll go on as soon as there is room",
   "b00622e394091cb0": ["Out of usage. I'll go on by ", ["time"]],
@@ -9977,6 +9979,7 @@
       }
     ]
   ],
+  "dae119349d6af01d": "Waiting for something in the background",
   "cd593be2ebe7f3b3": "Writing a plan",
   "0eb5c38a1e9afea6": "Writing",
   "254cca2ba9f9dc24": "Getting started",

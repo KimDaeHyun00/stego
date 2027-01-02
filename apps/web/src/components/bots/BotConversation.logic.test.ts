@@ -113,6 +113,24 @@ describe("buildBotConversation", () => {
       failureDetail: { class: "usage_limit", message: "", code: null, retryable: true },
     });
     expect(keys([review, next], []).waiting).toEqual(["next"]);
+
+    // Work whose rest comes later stays where it began, and holds up nothing.
+    const aside = row("aside", 0, {
+      status: "queued",
+      completedAt: null,
+      failureDetail: { class: "unknown", message: "", code: "waits_until", retryable: true },
+      outcomeDetail: {
+        outcome: "completed_unverified",
+        summary: "Half of it.",
+        verification: null,
+        remainingRisks: null,
+      },
+    });
+    expect(keys([aside, running, next], []).shown).toEqual(["aside", "running"]);
+    expect(buildBotConversation([aside, next], []).starting?.id).toBe(next.id);
+    // Once its time has come it is in front again, also where no account has room for it.
+    const held = { ...aside, failureDetail: review.failureDetail };
+    expect(keys([held, next], []).waiting).toEqual(["next"]);
   });
 });
 

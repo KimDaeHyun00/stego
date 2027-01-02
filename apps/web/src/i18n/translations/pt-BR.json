@@ -10022,6 +10022,8 @@
   "670d029ec64ebfe1": "O Google pede que você verifique sua conta antes que eu possa continuar.",
   "a88a8bd4dee7112b": "Não consegui começar com a configuração atual.",
   "b84a2ba3409d741d": "Meu serviço de IA teve um problema e não consegui terminar.",
+  "7013e04bced15ce1": "Aguardando a minha vez",
+  "95eaad5a6a1d034a": ["Estou esperando. Continuo a partir de: ", ["time"]],
   "a1dd183ccbfee6dc": "Algo me impediu. Vou tentar de novo por conta própria",
   "64b0c37c680044f2": "Limite de uso atingido. Continuo assim que houver espaço",
   "b00622e394091cb0": ["Limite de uso atingido. Continuo no máximo até: ", ["time"]],
@@ -10165,6 +10167,7 @@
       }
     ]
   ],
+  "dae119349d6af01d": "Aguardando algo que roda em segundo plano",
   "cd593be2ebe7f3b3": "Escrevendo um plano",
   "0eb5c38a1e9afea6": "Escrevendo",
   "254cca2ba9f9dc24": "Começando",

@@ -76,14 +76,22 @@ export function useBotWaitText(task: BotTask | null): string | null {
   const resetAt = failure?.resetAt ?? null;
   const isPast = useDeadlinePassed(resetAt === null ? null : Date.parse(resetAt));
   if (failure === null) return null;
+  const time =
+    resetAt === null || isPast
+      ? null
+      : formatUpcomingTimestamp(resetAt, timestampFormat, undefined, undefined, messages);
+  // The bot set this time itself, for what can only be done then.
+  if (failure.code === "waits_until") {
+    return time === null
+      ? gt`Waiting for my turn`
+      : gt`I'm waiting until ${{ time }}, then I'll go on`;
+  }
   if (failure.class !== "usage_limit") {
     return gt`Something got in the way. I'll try again by myself`;
   }
-  return resetAt === null || isPast
+  return time === null
     ? gt`Out of usage. I'll go on as soon as there is room`
-    : gt`Out of usage. I'll go on by ${{
-        time: formatUpcomingTimestamp(resetAt, timestampFormat, undefined, undefined, messages),
-      }}`;
+    : gt`Out of usage. I'll go on by ${{ time }}`;
 }
 
 export function BotFailureText({ failure }: { readonly failure: BotFailure }) {

@@ -6,6 +6,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import {
   DEFAULT_SERVER_SETTINGS,
+  BotId,
   ChatImageAttachment,
   CommandId,
   EnvironmentId,
@@ -891,10 +892,10 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const server = yield* McpServer.McpServer;
-      const callWait = (taskIds: ReadonlyArray<string>) =>
+      const callWait = (taskIds: ReadonlyArray<string>, caller = scope) =>
         server.callTool({ name: "stego_background_wait", arguments: { taskIds } }).pipe(
           Effect.provideService(McpInvocationContext.McpInvocationContext, {
-            ...scope,
+            ...caller,
             capabilities: new Set<McpInvocationContext.McpCapability>([
               "orchestration",
               "background-wait",
@@ -906,6 +907,15 @@ it.effect(
       expect(result.structuredContent).toEqual({ matched: ["checks"], unmatched: [] });
       const missing = yield* callWait(["missing"]);
       expect(declaredFailure(missing)).toMatchObject({ code: "task_not_found" });
+      // A bot hears that its other work waits behind this, and what to do about an alarm.
+      const ofBot = yield* callWait(["checks"], {
+        ...scope,
+        thread: { ...scope.thread!, botId: BotId.make("bot") },
+      });
+      expect(ofBot.structuredContent).toMatchObject({
+        matched: ["checks"],
+        note: expect.stringContaining("continueAt"),
+      });
     }).pipe(
       Effect.provide(
         layerOrchestratorToolkit.pipe(

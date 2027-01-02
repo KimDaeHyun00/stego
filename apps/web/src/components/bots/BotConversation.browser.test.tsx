@@ -32,6 +32,7 @@ const reviewThreadId = ThreadId.make("thread-review");
 
 const state = vi.hoisted(() => ({
   projections: new Map<string, unknown>(),
+  shells: new Map<string, unknown>(),
 }));
 
 vi.mock("@tanstack/react-router", async (original) => await original());
@@ -82,7 +83,8 @@ vi.mock("~/state/entities", () => ({
   useProject: () => null,
   useQuietThreadProjection: (threadRef: ScopedThreadRef | null) =>
     threadRef === null ? null : (state.projections.get(threadRef.threadId) ?? null),
-  useQuietThreadShell: () => null,
+  useQuietThreadShell: (threadRef: ScopedThreadRef | null) =>
+    threadRef === null ? null : (state.shells.get(threadRef.threadId) ?? null),
   useTimelineVisibleTurnItems: () => [],
   useAssistantMessageText: () => null,
 }));
@@ -455,7 +457,6 @@ describe("BotConversation review rendering", () => {
         retryable: null,
       },
     } satisfies Record<string, BotTask["failureDetail"]>;
-    const waiting = { status: "queued", startedAt: null, completedAt: null } as const;
     const checked = makeTask({ id: BotTaskId.make("checked"), ordinal: 4 });
     await using screen = await mountConversation([
       ...Object.entries(failures).map(([id, failureDetail], index) =>
@@ -471,15 +472,37 @@ describe("BotConversation review rendering", () => {
         failureDetail: failures.unverified,
       }),
       makeTask({
-        ...waiting,
         id: BotTaskId.make("cut-off"),
         ordinal: 6,
+        status: "active",
+        completedAt: null,
         failureDetail: { ...failures.refused, class: "provider_error", message: "No connection." },
       }),
       makeTask({
-        ...waiting,
+        id: BotTaskId.make("aside"),
+        ordinal: 8,
+        status: "queued",
+        completedAt: null,
+        outcomeDetail: {
+          outcome: "completed_unverified",
+          summary: "Half is checked.",
+          verification: null,
+          remainingRisks: null,
+        },
+        failureDetail: {
+          ...failures.refused,
+          class: "unknown",
+          code: "waits_until",
+          message: "Half is checked.",
+          resetAt: "2099-01-01T05:00:00.000Z",
+        },
+      }),
+      makeTask({
         id: BotTaskId.make("full"),
         ordinal: 7,
+        status: "queued",
+        startedAt: null,
+        completedAt: null,
         kind: "review",
         reviewForTaskId: checked.id,
         reviewRound: 1,
@@ -492,6 +515,8 @@ describe("BotConversation review rendering", () => {
       screen.container.querySelector(`[data-bot-${attribute}]`)?.textContent;
     expect(textOf('task-id="cut-off"')).toContain("I'll try again by myself");
     expect(textOf('task-id="cut-off"')).toContain("No connection.");
+    expect(textOf('task-id="aside"')).toMatch(/I'm waiting until .*\d:\d\d.*, then I'll go on/);
+    expect(textOf('task-id="aside"')).toContain("Half is checked.");
     expect(textOf('review-task-id="full"')).toContain("I'll go on as soon as there is room");
     expect(textOf('review-task-id="full"')).not.toContain("rate_limit_error");
 
@@ -583,7 +608,26 @@ describe("BotConversation helpers", () => {
       },
     });
 
-    await using screen = await mountConversation([settled, waiting]);
+    const other = (id: string, ordinal: number, run: object) => {
+      const task = { ...waiting, id: BotTaskId.make(id), ordinal, threadId: ThreadId.make(id) };
+      const userMessageId = `bot-task-message:${id}`;
+      const runs = [{ id: `run-${id}`, userMessageId, ...run }];
+      const empty = { messages: [], nodes: [], turnItems: [], runtimeRequests: [], subagents: [] };
+      state.projections.set(id, { projection: { ...empty, thread: { id }, runs } });
+      return task;
+    };
+    const inLine = other("in-line", 3, {
+      status: "queued",
+      requestedAt: DateTime.makeUnsafe("2026-01-01T00:00:00.000Z"),
+    });
+    const testing = other("testing", 4, { status: "completed" });
+    state.shells.set(testing.threadId, {
+      pendingBackgroundTasks: [
+        { taskId: "tests", kind: "command", description: "npm test", awaited: true },
+      ],
+    });
+
+    await using screen = await mountConversation([settled, waiting, inLine, testing]);
 
     const turn = (task: BotTask) =>
       screen.container.querySelector<HTMLElement>(`[data-bot-task-id="${task.id}"]`);
@@ -595,6 +639,8 @@ describe("BotConversation helpers", () => {
     expect(turn(waiting)?.textContent).toContain("GPT-5.4");
     expect(turn(waiting)?.textContent).toContain("Gemini 3 Pro");
     expect(turn(waiting)?.textContent).not.toContain("Find typos");
+    expect(turn(inLine)?.textContent).toContain("Waiting for my turn");
+    expect(turn(testing)?.textContent).toContain("Waiting for something in the background");
     expect(screen.container.textContent).not.toContain("Needs you");
   });
 

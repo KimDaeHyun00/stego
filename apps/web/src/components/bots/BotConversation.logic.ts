@@ -49,8 +49,12 @@ function occupiesBot(task: BotTask): boolean {
     task.status === "planning" ||
     task.status === "active" ||
     task.status === "awaiting_approval" ||
-    // A review has its place beside the work it is about, also when it is the one in front.
-    (task.kind === "review" && task.status === "queued" && task.failureDetail !== null)
+    // In front but unable to start. A review has its place beside the work it is about, and what
+    // goes on again keeps its own, so neither stands in the line.
+    (task.status === "queued" &&
+      (task.kind === "review" || isSetAside(task)) &&
+      task.failureDetail !== null &&
+      task.failureDetail.code !== "waits_until")
   );
 }
 
@@ -131,7 +135,7 @@ export function buildBotConversation(
         reviews: reviewsByTaskId.get(task.id) ?? [],
       },
       task.createdAt,
-      task.status === "queued",
+      task.status === "queued" && !isSetAside(task),
     );
   }
   for (const message of outgoing) {
@@ -197,6 +201,11 @@ export function isLiveTask(task: BotTask): boolean {
   return task.status === "queued" || task.status === "planning" || task.status === "active";
 }
 
+/** Begun, with a rest that its bot goes on with later. Other work may come in between. */
+export function isSetAside(task: BotTask): boolean {
+  return task.status === "queued" && task.outcomeDetail !== null;
+}
+
 /** Taken out of the line before the bot read it, so the bot has nothing to say about it. */
 export function wasTakenBack(task: BotTask): boolean {
   return task.status === "cancelled" && task.threadId === null;
@@ -204,7 +213,7 @@ export function wasTakenBack(task: BotTask): boolean {
 
 /** Work that runs or broke off opens on its steps, everything else on what came of it. */
 export function firstWorkPanel(task: BotTask): "work" | "activity" {
-  const running = isLiveTask(task) && task.status !== "queued";
+  const running = isLiveTask(task) && (task.status !== "queued" || isSetAside(task));
   const brokeOff = task.status === "cancelled" || task.status === "failed";
   return running || (brokeOff && task.threadId !== null) ? "activity" : "work";
 }

@@ -93,6 +93,27 @@ way, so write one to a live task only for that.
   a bot's thread. `botNotifications` tells the owner once per account without room, and once about failed
   work that no bot above hears of.
 
+## Work a bot sets aside
+
+A bot does one task at a time, so a turn that sleeps until a usage limit resets holds up everything behind
+it. Its receipt can name a time instead (`continueAt`): at least five minutes after the turn's end, at most
+a day, and never beside a question. With a later time the work ends as `failed`, so whoever waits for it
+hears that it is not done. `stego_background_wait` answers a bot with the same rule, which also reaches
+conversations that began without it.
+
+- `setTaskAside` puts the task back in line with that receipt in `outcome_detail_json` and the code
+  `waits_until` in its `failureDetail`. A queued task with a receipt is therefore one that has begun
+  (`isSetAside` in the web app). It keeps its thread and its `started_at`.
+- `claimNextQueuedTask` passes over it until its time, so later work goes first. `waitForDue` sets the wake
+  whenever the bot has nothing else to start, also after a restart.
+- It goes on with a message id of its own (`:at:<time>`), the words `GO_ON`, and what it wrote when it
+  stopped. A plan gate does not ask again.
+- Nobody gets a report before the work is whole. Later turns of the same assignment can run meanwhile, so
+  `reconcileReports` goes by when turns ran and not by `ordinal`, and waits for every open one.
+  `turnOrder` is that rule for the bots' own task list and for the work record.
+- An archived bot goes on with nothing. What it had set aside ends as `failed` with what it has, and is
+  reported.
+
 ## The master has one thread
 
 Every other bot has a thread for chat and one for its tasks. The master has one for both: its owner
@@ -306,7 +327,7 @@ The chat says what a person would say, and the work itself keeps every detail.
   waits for the task to end. `DelegatedTaskQuestionReactor` therefore tells a bot to ask with its
   question tool, whose card does show.
 - The live phase `waiting` without a step means that the owner is needed. With a step it means that the
-  bot waits for its helpers.
+  bot waits for something else: a helper, its turn in the thread, or what runs in the background.
 - A helper's thread carries the `botId` of its bot, but `ThreadRouteView` opens it on its own page and
   not at the bot. The page shows a bar instead of a composer, because `ThreadMessageIntake` refuses
   messages to every thread with a `botId`; a question of the helper brings the composer back for the

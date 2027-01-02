@@ -91,6 +91,8 @@ When every account is used up, the bot says so and goes on by itself as soon as 
 
 When the connection breaks or the AI service has a fault, the bot says so and tries again by itself, first after a minute and then less often. **Stop** ends that. If you pick another AI for the bot, it goes on with that one at once.
 
+When part of some work can only be done later, such as after a usage limit, the bot says when it goes on and does its other work until then. **Stop** ends that work too.
+
 When a bot fails at work another bot gave it, that bot hears why. It looks for the cause, then hands the work on in another way or finishes it itself. What it cannot solve, it reports to whoever gave it the work, up to you. With notifications on, you are told once when work you gave a bot has failed.
 
 When a bot could not finish, it says why in its own words. If the message of its AI service tells you more, it stands below in small print. If Google asks you to verify your account, **Verify Google account** opens the page for it. **Done, not checked** means that the work is finished but its result has not been tested.

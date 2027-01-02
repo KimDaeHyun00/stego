@@ -135,6 +135,7 @@ import {
 import { BOT_ROLE_TITLE } from "../bots/botPreamble.ts";
 import { botReaches } from "../bots/botReach.ts";
 import * as BotService from "../bots/BotService.ts";
+import { turnOrder } from "../bots/turnOrder.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import { placeholderThreadTitle } from "../orchestration-v2/placeholderThreadTitle.ts";
 import { firstLineTitle } from "./firstLineTitle.ts";
@@ -3005,12 +3006,9 @@ const make = Effect.gen(function* () {
       ]);
       const mine = new Set<BotTask["id"]>();
       const reportedIds = new Set<BotTask["id"]>();
-      const latestTurn = new Map<BotTask["id"], BotTask>();
       for (const task of allTasks) {
         if (task.botId === callerBot.id) mine.add(task.id);
         if (task.reportForTaskId !== undefined) reportedIds.add(task.reportForTaskId);
-        // Tasks arrive in ordinal order per bot, so the last continuation wins.
-        if (task.continuesTaskId !== undefined) latestTurn.set(task.continuesTaskId, task);
       }
       const nameOf = new Map(roster.map((bot) => [bot.id, bot.name]));
       const delegated = allTasks
@@ -3019,7 +3017,9 @@ const make = Effect.gen(function* () {
         .slice(0, 20);
       return {
         tasks: delegated.map((task) => {
-          const turn = latestTurn.get(task.id) ?? task;
+          const turn = allTasks
+            .filter(({ id, continuesTaskId }) => id === task.id || continuesTaskId === task.id)
+            .reduce((last, next) => (turnOrder(next) >= turnOrder(last) ? next : last), task);
           const terminal =
             turn.status === "done" || turn.status === "failed" || turn.status === "cancelled";
           const summary =
@@ -3035,7 +3035,7 @@ const make = Effect.gen(function* () {
               task.prompt.length <= 120 ? task.prompt : `${task.prompt.slice(0, 120)}…`,
             status: turn.status,
             // Work that waits says what for.
-            outcomeSummary: terminal || turn.failureDetail !== null ? summary : null,
+            outcomeSummary: terminal ? summary : (turn.failureDetail?.message ?? null),
             reportPending: !terminal || !reportedIds.has(turn.id),
           };
         }),

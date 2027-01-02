@@ -334,7 +334,9 @@ export function botActivity(
       continue;
     }
     working = true;
-    const wait = task.threadId === null ? undefined : waits?.get(task.threadId);
+    // What waits in line asks nothing, also where its thread is the one that asks.
+    const wait =
+      task.threadId === null || task.status === "queued" ? undefined : waits?.get(task.threadId);
     if (!wait || wait.botId !== task.botId) continue;
     matchedThreadIds.add(wait.id);
     if (wait.hasPendingApprovals) needsApproval = true;

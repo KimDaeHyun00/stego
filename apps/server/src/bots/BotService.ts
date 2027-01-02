@@ -2204,6 +2204,8 @@ const make = Effect.gen(function* () {
       FROM bot_tasks
       WHERE bot_id = ${input.botId}
         AND started_at IS NOT NULL
+        -- One set aside runs later, and others run meanwhile.
+        AND status <> 'queued'
       ORDER BY ordinal ASC
     `.pipe(
         NodeSqliteClient.readOnly,
@@ -2300,6 +2302,7 @@ const make = Effect.gen(function* () {
       SELECT bot_id, started_at, completed_at
       FROM bot_tasks
       WHERE started_at IS NOT NULL
+        AND status <> 'queued'
     `.pipe(
         NodeSqliteClient.readOnly,
         Effect.mapError((cause) => botError("Could not read the bots' task windows.", { cause })),

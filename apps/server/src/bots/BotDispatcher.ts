@@ -297,13 +297,20 @@ function whyNotStarted(cause: Cause.Cause<unknown>): {
   };
 }
 
+/** When work goes on that its bot had set aside, from then until it ends or is set aside again. */
+const continuesAt = (task: BotTask) => task.outcomeDetail?.continueAt ?? null;
+
 /**
- * Tells the turns of one task apart: planned, carried out after approval, revised after a review.
- * Reusing the planning id would replay that turn instead of starting the approved work.
+ * Tells the turns of one task apart: planned, carried out after approval, revised after a review,
+ * gone on with at a time its bot had set. Reusing an earlier id would replay that turn instead.
  */
 const turnSuffix = (task: BotTask): string =>
   (task.status === "planning" ? ":plan" : task.plan !== null ? ":execute" : "") +
-  (task.reviewRound > 0 ? `:r${task.reviewRound}` : "");
+  (task.reviewRound > 0 ? `:r${task.reviewRound}` : "") +
+  (continuesAt(task) === null ? "" : `:at:${continuesAt(task)}`);
+
+/** All that the owner sees in the thread of a turn that only goes on. */
+const GO_ON = "Continue where you left off.";
 
 /** What the owner picked for this kind of work. Reviews have a setting of their own. */
 const pickedModel = (bot: Bot, kind: BotTask["kind"]) =>
@@ -411,7 +418,7 @@ const make = Effect.gen(function* () {
   const guardrails = Option.getOrElse(providedGuardrails, () => makeBotGuardrailService(sql));
   const watcherFibers = yield* FiberSet.make<void>();
   const watchedTasks = yield* Ref.make(new Set<BotTaskId>());
-  /** Each bot's next task that could not start, and when it is tried again. */
+  /** Each bot's next task that could not start or was set aside, and when it is tried again. */
   const delayedStarts = new Map<
     BotId,
     {
@@ -587,6 +594,8 @@ const make = Effect.gen(function* () {
         WHEN review_round > 0 THEN 'active'
         WHEN report_for_task_id IS NOT NULL THEN 'active'
         WHEN plan_text IS NOT NULL THEN 'active'
+        -- Its bot had begun and set the rest aside.
+        WHEN outcome_detail_json IS NOT NULL THEN 'active'
         ELSE ${bot.planGate ? "planning" : "active"}
       END,
       -- One that could not start goes with the model its owner may have picked since. A report comes
@@ -602,6 +611,8 @@ const make = Effect.gen(function* () {
         FROM bot_tasks
         WHERE bot_id = ${bot.id}
           AND status = 'queued'
+          -- What waits for its time lets later work go first.
+          AND COALESCE(json_extract(outcome_detail_json, '$.continueAt'), '') <= ${now}
         ORDER BY ordinal ASC
         LIMIT 1
       )
@@ -658,6 +669,7 @@ const make = Effect.gen(function* () {
       SET status = ${waits ? "queued" : "failed"},
           outcome = ${waits ? null : "failed"},
           thread_id = ${task.threadId},
+          outcome_detail_json = ${waits ? sql`outcome_detail_json` : null},
           failure_detail = ${encodeProviderFailureJson(failure)},
           started_at = ${task.threadId === null ? null : task.startedAt},
           completed_at = ${waits ? null : now}
@@ -716,6 +728,32 @@ const make = Effect.gen(function* () {
       Effect.mapError((cause) =>
         botError("Could not park bot task for approval.", { taskId, cause }),
       ),
+    );
+    yield* changeEvents.notify;
+  });
+
+  /** Puts a task back in line until the time its bot set for the rest of it. */
+  const setTaskAside = Effect.fn("BotDispatcher.setTaskAside")(function* (
+    taskId: BotTaskId,
+    receipt: CompletionReceipt,
+    replyExcerpt: string | null,
+  ) {
+    yield* sql`
+      UPDATE bot_tasks
+      SET status = 'queued',
+          outcome_detail_json = ${encodeCompletionReceiptJson(receipt)},
+          reply_excerpt = ${replyExcerpt ?? receipt.summary},
+          failure_detail = ${encodeProviderFailureJson({
+            class: "unknown",
+            code: "waits_until",
+            message: receipt.summary,
+            retryable: true,
+            resetAt: receipt.continueAt,
+          })}
+      WHERE task_id = ${taskId}
+        AND status = 'active'
+    `.pipe(
+      Effect.mapError((cause) => botError("Could not set a bot task aside.", { taskId, cause })),
     );
     yield* changeEvents.notify;
   });
@@ -905,8 +943,13 @@ const make = Effect.gen(function* () {
     task: BotTask,
     mode: "plan" | "execute",
   ) {
-    // An approved plan and a review's verdict have settled what the work is.
-    if ((mode === "execute" && task.plan !== null) || task.reviewRound > 0) return undefined;
+    // An approved plan, a review's verdict and work already begun have settled what the work is.
+    if (
+      (mode === "execute" && task.plan !== null) ||
+      task.reviewRound > 0 ||
+      continuesAt(task) !== null
+    )
+      return undefined;
     const rows = yield* sql<{ readonly intent_check_json: string | null }>`
       SELECT task.intent_check_json
       FROM bot_tasks AS task
@@ -1240,7 +1283,7 @@ const make = Effect.gen(function* () {
           ),
         );
     }
-    const text = task.prompt;
+    const text = continuesAt(task) === null ? task.prompt : GO_ON;
     // An answer belongs to the thread its question ran in — never to whatever unrelated task
     // happened to run latest. Only without either pointer does the kind's latest thread apply.
     const inheritedThreadId = task.threadId ?? replyThreadId;
@@ -1309,7 +1352,8 @@ const make = Effect.gen(function* () {
           );
         return { threadId: candidateThreadId, runId: sent.run.id };
       }
-      if (inheritedThreadId !== undefined) {
+      // Work set aside can outlive its thread. What it has to know is in its instructions.
+      if (inheritedThreadId !== undefined && continuesAt(task) === null) {
         return yield* botError("The bot task's thread is no longer available.", {
           botId: bot.id,
           taskId: task.id,
@@ -1678,7 +1722,7 @@ const make = Effect.gen(function* () {
       const lastWords = turnItems.findLast(
         (item) => item.type === "assistant_message" && item.text.trim() !== "",
       );
-      const replyExcerpt =
+      const words =
         run.status === "rolled_back" || task.status === "planning"
           ? null
           : yield* wholeReply(
@@ -1688,6 +1732,8 @@ const make = Effect.gen(function* () {
               run,
               lastWords?.type === "assistant_message" ? lastWords.text : "",
             );
+      // So does what it had said when it set the rest aside.
+      const replyExcerpt = [task.replyExcerpt, words].filter(Boolean).join("\n\n") || null;
       return {
         type: "finish" as const,
         status: outcome === "failed" ? ("failed" as const) : ("cancelled" as const),
@@ -1743,11 +1789,36 @@ const make = Effect.gen(function* () {
     const extraction = completionReceipts.extract(text);
     // The receipt grades the work; the words around it are the bot's actual answer to the owner.
     const replyExcerpt = yield* wholeReply(task, threadId, firstRunId, run, text);
+    let receipt = extraction.type === "receipt" ? extraction.receipt : null;
+    // A time without an offset is meant as this machine's.
+    const at = DateTime.make(Date.parse(receipt?.continueAt ?? ""));
+    if (
+      receipt !== null &&
+      Option.isSome(at) &&
+      // The time it went on at, written once more, asks for no other wait.
+      DateTime.toEpochMillis(at.value) > Date.parse(continuesAt(task) ?? "1970") &&
+      // Whoever waits hears of a question at once.
+      receipt.outcome !== "needs_input"
+    ) {
+      // Counted from the turn's end and not from now: read again after a restart, it says the same.
+      const ended = run.completedAt ?? (yield* DateTime.now);
+      if (DateTime.isLessThanOrEqualTo(at.value, DateTime.add(ended, { days: 1 }))) {
+        // A time that is over already must not start one turn after the other.
+        const continueAt = DateTime.max(at.value, DateTime.add(ended, { minutes: 5 }));
+        return {
+          type: "set-aside" as const,
+          receipt: { ...receipt, continueAt: DateTime.formatIso(continueAt) },
+          replyExcerpt,
+        };
+      }
+      // Whoever waits hears of a longer wait too, and the rest is not done.
+      receipt = { ...receipt, outcome: "failed" };
+    }
     const completion =
-      extraction.type === "receipt"
+      receipt !== null
         ? {
-            outcome: extraction.receipt.outcome,
-            outcomeDetail: extraction.receipt,
+            outcome: receipt.outcome,
+            outcomeDetail: receipt,
             replyExcerpt,
             failureDetail: null,
           }
@@ -1861,7 +1932,7 @@ const make = Effect.gen(function* () {
           commandId,
           threadId,
           messageId,
-          text: "Continue where you left off.",
+          text: GO_ON,
           attachments: task.attachments ?? [],
           ...(modelSelection === undefined ? {} : { modelSelection }),
           mode: "queue",
@@ -1996,20 +2067,24 @@ const make = Effect.gen(function* () {
         const reviewable =
           terminal.artifact.type === "finish" &&
           terminal.artifact.status === "done" &&
+          terminal.artifact.completion.outcome !== "failed" &&
+          terminal.artifact.completion.outcome !== "needs_input" &&
           bot.reviewGate &&
           task.kind === "task" &&
           task.reviewRound < MAX_REVIEW_ROUNDS;
         const recordTerminal =
           terminal.artifact.type === "park"
             ? parkTaskForApproval(task.id, terminal.artifact.plan)
-            : reviewable
-              ? parkTaskForReview(task, terminal.artifact.completion)
-              : completeTask(
-                  task.id,
-                  terminal.artifact.status,
-                  terminal.artifact.completion,
-                  bot.projectId,
-                );
+            : terminal.artifact.type === "set-aside"
+              ? setTaskAside(task.id, terminal.artifact.receipt, terminal.artifact.replyExcerpt)
+              : reviewable
+                ? parkTaskForReview(task, terminal.artifact.completion)
+                : completeTask(
+                    task.id,
+                    terminal.artifact.status,
+                    terminal.artifact.completion,
+                    bot.projectId,
+                  );
         const terminalWritten = yield* recordTerminal.pipe(
           Effect.as(true),
           Effect.catchCauseIf(
@@ -2293,6 +2368,12 @@ const make = Effect.gen(function* () {
   // and that waits for no other bot answers whoever assigned it. A question never waits, except
   // whether to add a bot: the owner reads that one as a request, and the answer goes on from there.
   const reconcileReports = Effect.fn("BotDispatcher.reconcileReports")(function* () {
+    // One set aside goes on after later ones, and a verdict can close one long after its turn.
+    const over = sql.literal(`y.status IN ('done', 'failed', 'cancelled')`);
+    const at = (turn: "t" | "y") =>
+      sql.literal(
+        `COALESCE(CASE ${turn}.status WHEN 'done' THEN ${turn}.started_at END, ${turn}.completed_at)`,
+      );
     // An archived bot finishes the turn it is in and starts no other, so nobody waits for those.
     const comesBack = (bot: "tb" | "hb") =>
       sql.literal(
@@ -2340,8 +2421,8 @@ const make = Effect.gen(function* () {
             NOT EXISTS (
               SELECT 1
               FROM bot_tasks y
-              WHERE y.continues_task_id = a.task_id
-                AND y.ordinal > t.ordinal
+              WHERE (y.task_id = a.task_id OR y.continues_task_id = a.task_id)
+                AND (NOT ${over} OR (${at("y")}, y.ordinal) > (${at("t")}, t.ordinal))
                 AND ${comesBack("tb")}
             )
             AND NOT EXISTS (
@@ -2362,7 +2443,7 @@ const make = Effect.gen(function* () {
                 FROM bot_tasks y
                 WHERE (y.task_id = h.task_id OR y.continues_task_id = h.task_id)
                   AND ${comesBack("hb")}
-                ORDER BY y.ordinal DESC
+                ORDER BY ${over}, ${at("y")} DESC, y.ordinal DESC
                 LIMIT 1
               )
               WHERE (g.task_id = a.task_id OR g.continues_task_id = a.task_id)
@@ -2471,6 +2552,59 @@ const make = Effect.gen(function* () {
     Effect.catchCause((cause) => Effect.logWarning("bot report reconciliation failed", { cause })),
   );
 
+  /** With nothing to start now, the bot comes back for what it set aside. */
+  const waitForDue = Effect.fn("BotDispatcher.waitForDue")(function* ({
+    id: botId,
+    archivedAt,
+  }: Bot) {
+    if (archivedAt !== null) {
+      delayedStarts.delete(botId);
+      // An archived one does not, so whoever waits for the work hears how far it came.
+      const ended = yield* sql`
+        UPDATE bot_tasks
+        SET status = 'done',
+            outcome = 'failed',
+            outcome_detail_json = json_set(outcome_detail_json, '$.outcome', 'failed'),
+            failure_detail = NULL,
+            completed_at = ${yield* isoNow}
+        WHERE bot_id = ${botId}
+          AND status = 'queued'
+          AND outcome_detail_json IS NOT NULL
+        RETURNING task_id
+      `.pipe(
+        Effect.mapError((cause) =>
+          botError("Could not end what an archived bot had set aside.", { botId, cause }),
+        ),
+      );
+      if (ended.length > 0) {
+        yield* changeEvents.notify;
+        yield* settleOwed;
+      }
+      return;
+    }
+    const [next] = yield* sql<{ readonly task_id: string; readonly due_at: string }>`
+      SELECT task_id, json_extract(outcome_detail_json, '$.continueAt') AS due_at
+      FROM bot_tasks
+      WHERE bot_id = ${botId}
+        AND status = 'queued'
+        AND due_at IS NOT NULL
+      ORDER BY due_at ASC
+      LIMIT 1
+    `.pipe(
+      NodeSqliteClient.readOnly,
+      Effect.mapError((cause) => botError("Could not load when a bot goes on.", { botId, cause })),
+    );
+    if (next === undefined) {
+      delayedStarts.delete(botId);
+      return;
+    }
+    delayedStarts.set(botId, {
+      taskId: BotTaskId.make(next.task_id),
+      troubleSinceMs: undefined,
+      retryAtMs: Date.parse(next.due_at),
+    });
+  });
+
   const processBot = Effect.fn("BotDispatcher.processBot")(function* (botId: BotId) {
     yield* settleOwed;
     while (true) {
@@ -2479,7 +2613,7 @@ const make = Effect.gen(function* () {
       const task =
         active ?? (bot.archivedAt === null ? yield* claimNextQueuedTask(bot) : undefined);
       if (task === undefined) {
-        delayedStarts.delete(botId);
+        yield* waitForDue(bot);
         return;
       }
       // Awaiting approval intentionally occupies the serial slot: the owner asked for a gate, so
@@ -2646,6 +2780,8 @@ const make = Effect.gen(function* () {
           ON asked.message_id = 'bot-task-message:' || task.task_id
             || iif(task.plan_text IS NULL, '', ':execute')
             || iif(task.review_round = 0, '', ':r' || task.review_round)
+          -- Work that was set aside has its answer from a later turn.
+          AND asked.created_at >= COALESCE(task.started_at, '')
         JOIN orchestration_v2_projection_runs run
           ON run.run_id = asked.run_id AND run.status = 'completed'
         JOIN orchestration_v2_projection_turn_items item

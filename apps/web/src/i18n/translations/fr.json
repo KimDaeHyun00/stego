@@ -10053,6 +10053,8 @@
   "670d029ec64ebfe1": "Google vous demande de vérifier votre compte avant que je puisse continuer.",
   "a88a8bd4dee7112b": "Je n’ai pas pu commencer avec la configuration actuelle.",
   "b84a2ba3409d741d": "Mon service d’IA a rencontré un problème et je n’ai pas pu terminer.",
+  "7013e04bced15ce1": "J’attends mon tour",
+  "95eaad5a6a1d034a": ["J’attends. Je continuerai à partir de : ", ["time"]],
   "a1dd183ccbfee6dc": "Quelque chose m’a bloqué. Je réessaierai de moi-même",
   "64b0c37c680044f2": "Quota épuisé. Je continuerai dès qu’il y en aura de nouveau",
   "b00622e394091cb0": ["Quota épuisé. Je continuerai au plus tard : ", ["time"]],
@@ -10196,6 +10198,7 @@
       }
     ]
   ],
+  "dae119349d6af01d": "J’attends quelque chose qui tourne en arrière-plan",
   "cd593be2ebe7f3b3": "Rédige un plan",
   "0eb5c38a1e9afea6": "Rédige",
   "254cca2ba9f9dc24": "Se met au travail",

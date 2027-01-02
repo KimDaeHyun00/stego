@@ -295,7 +295,7 @@ function makeTestLayer(input: {
             ),
             Effect.andThen(DateTime.now),
             Effect.map((now) => {
-              const id = sendInput.messageId.includes(":again:")
+              const id = /:(again|at):/.test(sendInput.messageId)
                 ? RunId.make(`run:${sendInput.messageId}`)
                 : sendInput.messageId.endsWith(":execute")
                   ? executionRunId
@@ -2769,6 +2769,8 @@ it.effect("a finished delegated task reports back to the delegating bot exactly 
 
 it.effect("work handed down two levels climbs back as one answer, and a question at once", () =>
   Effect.gen(function* () {
+    const now = "2026-01-01T00:00:00.000Z";
+    yield* TestClock.setTime(Date.parse(now));
     const baseDir = yield* makeTempBaseDir();
     const finishRuns = yield* Deferred.make<void>();
     const launches = yield* Ref.make<ReadonlyArray<ThreadLaunchService.ThreadLaunchInput>>([]);
@@ -2801,7 +2803,6 @@ it.effect("work handed down two levels climbs back as one answer, and a question
       const captain = yield* hire("Captain");
       const screens = yield* hire("Screens");
       const api = yield* hire("Api");
-      const now = "2026-01-01T00:00:00.000Z";
       const seed = (id: string, bot: Bot, fields: Record<string, string | number>) =>
         sql`
           INSERT INTO bot_tasks ${sql.insert({
@@ -2955,6 +2956,140 @@ it.effect("work handed down two levels climbs back as one answer, and a question
       assert.deepStrictEqual(yield* reported, ["task:queued-below", "task:running-below"]);
     }).pipe(Effect.provide(layer));
   }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect(
+  "work whose rest waits for a time lets other work pass, and answers once it is whole",
+  () =>
+    Effect.gen(function* () {
+      const now = "2027-01-02T00:00:00.000Z";
+      yield* TestClock.setTime(Date.parse(now));
+      const baseDir = yield* makeTempBaseDir();
+      const finishRuns = yield* Deferred.make<void>();
+      const launches = yield* Ref.make<ReadonlyArray<ThreadLaunchService.ThreadLaunchInput>>([]);
+      const sends = yield* Ref.make<
+        ReadonlyArray<ThreadManagementService.ThreadManagementSendInput>
+      >([]);
+      const receipt = (summary: string, continueAt?: string) => `\`\`\`receipt json
+{"outcome":"completed_unverified","summary":"${summary}","verification":null,"remainingRisks":null${continueAt === undefined ? "" : `,"continueAt":"${continueAt}"`}}
+\`\`\``;
+      // Too far off to keep anybody waiting for it.
+      let restAt = "2027-01-04T09:00:00+09:00";
+      const layer = makeTestLayer({
+        baseDir,
+        finishRuns,
+        launches,
+        sends,
+        terminalStatus: "completed",
+        replyTextForRun: (runId) =>
+          runId === "run:launch-2"
+            ? receipt("Half is checked.", "2027-01-02T09:55:00+09:00")
+            : runId.includes(":at:")
+              ? // A time that it was given before, written once more, is none.
+                receipt("All is checked.", "2027-01-02T09:05:00+09:00")
+              : receipt("Some is done.", restAt),
+      });
+
+      yield* Effect.gen(function* () {
+        const bots = yield* BotService.BotService;
+        const dispatcher = yield* BotDispatcher.BotDispatcher;
+        const inputs = yield* BotTaskInputs.BotTaskInputStore;
+        const sql = yield* SqlClient.SqlClient;
+        const hire = (name: string, role?: "chief") =>
+          decodeCreate({ name, projectId, role }).pipe(
+            Effect.flatMap(bots.create),
+            Effect.map(({ bot }) => bot),
+          );
+        const chief = yield* hire("Chief", "chief");
+        const captain = yield* hire("Captain");
+        const tester = yield* hire("Tester");
+        const helper = yield* hire("Helper");
+        yield* sql`
+        INSERT INTO bot_tasks ${sql.insert({
+          task_id: "task:owner",
+          bot_id: chief.id,
+          ordinal: 1,
+          prompt: "is it ready?",
+          status: "done",
+          thread_id: null,
+          created_at: now,
+          completed_at: now,
+        })}
+      `;
+        const handOver = (from: Bot, sourceTaskId: string, to: Bot, prompt: string) =>
+          bots
+            .delegateTask({
+              targetBotId: to.id,
+              prompt,
+              kind: "task",
+              sourceBotId: from.id,
+              sourceTaskId: BotTaskId.make(sourceTaskId),
+            })
+            .pipe(Effect.map(({ task }) => task));
+        const tasksOf = (bot: Bot) =>
+          Effect.map(bots.listTasks({ botId: bot.id }), ({ tasks }) => tasks);
+
+        const assignment = yield* handOver(chief, "task:owner", captain, "get it ready");
+        const check = yield* handOver(captain, assignment.id, tester, "check everything");
+        yield* handOver(tester, check.id, helper, "check the page");
+        yield* Deferred.succeed(finishRuns, undefined);
+        yield* dispatcher.drain;
+        // A time that is over already does not start one turn after the other.
+        restAt = now;
+        yield* enqueue(bots, { botId: tester.id, prompt: "something else" });
+        yield* dispatcher.drain;
+        restAt = "2027-01-04T09:00:00+09:00";
+        // Nothing waits behind it, and what belongs to the same work does not end it.
+        const [aside, ...others] = yield* tasksOf(tester);
+        assert.deepInclude(aside, { id: check.id, status: "queued", threadId });
+        assert.deepInclude(aside?.failureDetail, {
+          code: "waits_until",
+          message: "Half is checked.",
+          resetAt: "2027-01-02T00:55:00.000Z",
+        });
+        assert.deepStrictEqual(
+          others.map(({ status, outcome, continuesTaskId }) => [status, outcome, continuesTaskId]),
+          [
+            ["done", "failed", check.id],
+            ["queued", null, undefined],
+          ],
+        );
+        assert.strictEqual(others[1]?.failureDetail?.resetAt, "2027-01-02T00:05:00.000Z");
+        assert.strictEqual((yield* tasksOf(captain)).length, 1);
+
+        // It is past any plan, so a gate that came since holds up only new work.
+        yield* bots.update({ id: tester.id, planGate: true });
+        yield* TestClock.adjust("55 minutes");
+        yield* dispatcher.drain;
+        assert.deepInclude((yield* tasksOf(tester))[0], { status: "done", failureDetail: null });
+        const again = (yield* Ref.get(sends)).filter(({ messageId }) => messageId.includes(":at:"));
+        assert.deepStrictEqual(
+          again.map(({ text }) => text),
+          ["Continue where you left off.", "Continue where you left off."],
+        );
+        assert.include(yield* inputs.forMessage(again[1]!.messageId), "Half is checked.");
+
+        // The answer climbs to the top from there, once at each level.
+        const [, ...toCaptain] = yield* tasksOf(captain);
+        assert.deepStrictEqual(
+          toCaptain.map(({ reportForTaskId }) => reportForTaskId),
+          [check.id],
+        );
+        assert.include(toCaptain[0]?.prompt, "Summary: All is checked.");
+        assert.deepStrictEqual(
+          (yield* tasksOf(chief)).map(({ reportForTaskId }) => reportForTaskId),
+          [undefined, toCaptain[0]?.id],
+        );
+
+        // An archived bot goes on with nothing, so the work ends with what it has.
+        restAt = "2027-01-02T18:00:00+09:00";
+        yield* enqueue(bots, { botId: helper.id, prompt: "another page" });
+        yield* dispatcher.drain;
+        yield* bots.update({ id: helper.id, archived: true });
+        yield* dispatcher.drain;
+        assert.deepInclude((yield* tasksOf(helper)).at(-1), { status: "done", outcome: "failed" });
+      }).pipe(Effect.provide(layer));
+    }).pipe(Effect.provide(NodeServices.layer)),
 );
 
 it.effect("a cancelled delegated task still owes its report", () =>
