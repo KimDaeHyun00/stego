@@ -365,11 +365,11 @@ export function startThreadNotifications(
         if (!state) return;
         // A bot's thread completes a run for every chat reply, so completion is noise in the
         // messenger paradigm. Attention states still notify: the bot coordinator only watches
-        // task-level waits and cannot see runtime permission asks or failures inside the run.
+        // task-level waits and cannot see runtime permission asks inside the run.
         if (kind === "completion" && state.raw.botId !== undefined) return;
-        // A swarm sees to a member that failed or ran out of usage, and says so if it cannot.
+        // Bots and swarms see to a turn that failed or ran out of usage, and say so if they cannot.
         if (
-          state.raw.swarm !== undefined &&
+          (state.raw.swarm !== undefined || state.raw.botId !== undefined) &&
           (state.status === "failed" || state.status === "limited")
         )
           return;

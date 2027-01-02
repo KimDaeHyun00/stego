@@ -170,6 +170,7 @@ import * as BotLookAroundService from "./bots/BotLookAroundService.ts";
 import * as LiveSwarmService from "./swarm/LiveSwarmService.ts";
 import * as LiveSwarmStore from "./swarm/LiveSwarmStore.ts";
 import * as WorkLinks from "./workRecord/WorkLinks.ts";
+import * as SuggestedReplies from "./suggestedReply/SuggestedReplies.ts";
 import * as WorkLog from "./workRecord/WorkLog.ts";
 import * as WorkRules from "./workRules/WorkRules.ts";
 import * as Workflows from "./workflows/Workflows.ts";
@@ -2058,6 +2059,7 @@ export const layerWsRpc = (
       const botLookAround = yield* BotLookAroundService.BotLookAroundService;
       const swarms = yield* LiveSwarmService.LiveSwarmService;
       const swarmStore = yield* LiveSwarmStore.LiveSwarmStore;
+      const suggestedReplies = yield* SuggestedReplies.SuggestedReplies;
       const workLog = yield* WorkLog.WorkLog;
       const workLinks = yield* WorkLinks.WorkLinks;
       const workRules = yield* WorkRules.WorkRules;
@@ -3133,8 +3135,6 @@ export const layerWsRpc = (
               Effect.as(commandOutputHub.subscribe(input)),
             ),
           ),
-        [ORCHESTRATION_V2_WS_METHODS.subscribePromptSuggestion]: (input) =>
-          providerSessionManager.subscribePromptSuggestion(input.threadId),
         [WS_METHODS.workflowsSubscribe]: (input) =>
           input.changes === true ? workflows.watch : Workflows.wholeLists(workflows.watch),
         [WS_METHODS.workflowsCounts]: (_input) => workflows.counts,
@@ -3249,6 +3249,8 @@ export const layerWsRpc = (
           Effect.annotateCurrentSpan({ "bot.task_id": input.id }).pipe(
             Effect.andThen(bots.cancelTask(input)),
           ),
+        [WS_METHODS.botsStop]: (input) =>
+          Effect.annotateCurrentSpan({ "bot.id": input.id }).pipe(Effect.andThen(bots.stop(input))),
         [WS_METHODS.botsTasksApprove]: (input) =>
           Effect.annotateCurrentSpan({ "bot.task_id": input.id }).pipe(
             Effect.andThen(bots.approveTask(input)),
@@ -3323,6 +3325,7 @@ export const layerWsRpc = (
           Effect.annotateCurrentSpan({ "swarm.id": input.swarmId }).pipe(
             Effect.andThen(swarms.controlMember(input, "owner")),
           ),
+        [WS_METHODS.suggestedReplyGet]: (input) => suggestedReplies.suggest(input),
         [WS_METHODS.workLogSubscribe]: (input) => workLog.subscribe(input),
         [WS_METHODS.workLinksList]: (input) => workLinks.list(input),
         [WS_METHODS.workLinksUpdate]: (input) => workLinks.update(input),

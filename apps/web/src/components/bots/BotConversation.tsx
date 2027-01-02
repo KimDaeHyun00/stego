@@ -1,4 +1,4 @@
-import type { Bot, BotTask, EnvironmentId } from "@stego-dev/contracts";
+import type { Bot, BotRoutine, BotTask, EnvironmentId } from "@stego-dev/contracts";
 import { part, plural, useGT } from "gt-react";
 import {
   useEffect,
@@ -19,12 +19,13 @@ import { ScrollToEndButton } from "../chat/TimelineOverlays";
 import { LiveSwarmCard } from "../swarm/LiveSwarmCard";
 import {
   groupByDay,
+  partsAtWork,
   wasTakenBack,
   withSwarms,
   type BotConversationModel,
 } from "./BotConversation.logic";
 import { DayHeading, enableMotionAfterPaint } from "./BotMessage";
-import { BotOwnerMessage, type BotMessageHandlers } from "./BotOwnerMessage";
+import { BotJoinedMessages, BotOwnerMessage, type BotMessageHandlers } from "./BotOwnerMessage";
 import { BotTaskFiles } from "./BotFiles";
 import { BotReview, BotTurn, type BotTurnHandlers } from "./BotTurn";
 
@@ -122,6 +123,7 @@ export function BotConversation({
   activity,
   roster = [],
   allTasks = [],
+  routines = [],
   selectedTaskId = null,
   canReply = false,
   ref,
@@ -134,6 +136,7 @@ export function BotConversation({
   onOpenSwarm,
   renderPlan,
   renderLearned,
+  onOpenRoutine,
   ...messageHandlers
 }: {
   readonly bot: Bot;
@@ -144,6 +147,8 @@ export function BotConversation({
   /** The environment's full roster and task snapshot, for naming who a delegated line came from. */
   readonly roster?: ReadonlyArray<Bot>;
   readonly allTasks?: ReadonlyArray<BotTask>;
+  /** Those of every bot: a turn can set one up for a bot it leads. */
+  readonly routines?: ReadonlyArray<BotRoutine>;
   readonly selectedTaskId?: string | null;
   readonly canReply?: boolean;
   readonly stoppingTaskId?: string | null;
@@ -352,6 +357,7 @@ export function BotConversation({
                 }
                 const { exchange } = item;
                 const { task } = exchange;
+                const routine = routines.find(({ id }) => id === task?.routineId);
                 const newestTurn = exchange.key === newestKey;
                 return (
                   <div
@@ -364,8 +370,16 @@ export function BotConversation({
                       environmentId={environmentId}
                       roster={roster}
                       allTasks={allTasks}
+                      routine={routine}
+                      onOpenRoutine={onOpenRoutine}
                       onViewWork={onViewWork}
                       {...messageHandlers}
+                    />
+                    <BotJoinedMessages
+                      joined={exchange.joined}
+                      environmentId={environmentId}
+                      roster={roster}
+                      allTasks={allTasks}
                     />
                     {task === null || wasTakenBack(task) ? null : (
                       <BotTaskFiles environmentId={environmentId} threadId={task.threadId}>
@@ -376,13 +390,20 @@ export function BotConversation({
                           environmentId={environmentId}
                           activity={newestTurn ? activity : undefined}
                           waitingOnOwner={waitingOnOwner.has(task.id)}
+                          routines={routines.filter(
+                            ({ changedInTaskId }) => changedInTaskId === task.id,
+                          )}
+                          roster={roster}
+                          allTasks={allTasks}
+                          partsAtWork={partsAtWork(bot, task, allTasks)}
                           onReply={canReply ? onReply : undefined}
                           // What a teammate asked for is not the owner's to repeat as their own words.
                           onRetry={
                             newestTurn &&
                             (task.attachments?.length ?? 0) === 0 &&
                             task.delegatedByTaskId === undefined &&
-                            task.reportForTaskId === undefined
+                            task.reportForTaskId === undefined &&
+                            (task.routineId === undefined || routine !== undefined)
                               ? onRetry
                               : undefined
                           }
@@ -391,6 +412,7 @@ export function BotConversation({
                           onViewWork={onViewWork}
                           renderPlan={renderPlan}
                           renderLearned={renderLearned}
+                          onOpenRoutine={onOpenRoutine}
                         />
                       </BotTaskFiles>
                     )}

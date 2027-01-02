@@ -263,6 +263,7 @@ import * as PendingSettleScripts from "./orchestration-v2/PendingSettleScripts.t
 import * as ThreadSettlementService from "./orchestration-v2/ThreadSettlementService.ts";
 import * as AutoCompactService from "./orchestration-v2/AutoCompactService.ts";
 import * as PlaybookFollowUpService from "./orchestration-v2/PlaybookFollowUpService.ts";
+import { watchBotStops } from "./bots/botStops.ts";
 import * as IdleCompactionService from "./orchestration-v2/IdleCompactionService.ts";
 import * as ThreadPullRequestService from "./orchestration-v2/ThreadPullRequestService.ts";
 import * as ThreadIssueService from "./orchestration-v2/ThreadIssueService.ts";
@@ -728,6 +729,8 @@ const layerPlaybookFollowUpWorker = Layer.effectDiscard(
   PlaybookFollowUpService.make.pipe(Effect.flatMap((service) => service.start())),
 ).pipe(Layer.provide(ProjectionStoreV2.layer));
 
+const layerBotStopWorker = Layer.effectDiscard(watchBotStops);
+
 const layerThreadPullRequestWorker = Layer.effectDiscard(
   ThreadPullRequestService.make.pipe(Effect.flatMap((service) => service.start())),
 ).pipe(Layer.provide(layerPullRequestService));
@@ -786,6 +789,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   layerIdleCompactionWorker,
   layerAutoCompactWorker,
   layerPlaybookFollowUpWorker,
+  layerBotStopWorker,
   StorageCleanup.layer.pipe(Layer.provide(ProjectionStoreV2.layer)),
   DatabaseStorage.layer.pipe(
     Layer.provide(ProjectionMaintenance.layer),

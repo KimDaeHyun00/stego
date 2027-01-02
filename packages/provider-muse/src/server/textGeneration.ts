@@ -402,5 +402,7 @@ export const makeMuseTextGeneration = Effect.fn("makeMuseTextGeneration")(functi
     generateReviewGuide,
     generateTranscriptionPostProcessing,
     generateWorkNotes: (input) => runMuseJson({ operation: "generateWorkNotes", ...input }),
+    generateSuggestedReply: (input) =>
+      runMuseJson({ operation: "generateSuggestedReply", ...input }),
   } satisfies ProviderTextGeneration;
 });

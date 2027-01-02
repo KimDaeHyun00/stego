@@ -231,6 +231,16 @@ it.effect("follows a bot's task through its questions, parts and receipt", () =>
       summary: "Both exports use version 3 now.",
       followUps: 1,
     });
+
+    // A turn its bot had set aside goes on after the report, and then has the last word.
+    yield* sql`UPDATE bot_tasks SET status = 'queued' WHERE task_id = 'task:answer'`;
+    assert.deepEqual(yield* state, [["working", null]]);
+    yield* sql`
+      UPDATE bot_tasks
+      SET status = 'done', started_at = '2099-01-01T00:00:00.000Z', reply_excerpt = 'All moved.'
+      WHERE task_id = 'task:answer'
+    `;
+    assert.deepEqual(yield* state, [["done", "All moved."]]);
   }).pipe(Effect.provide(layer)),
 );
 

@@ -65,6 +65,14 @@ them, so a feature names one only for a frame of its own.
   takes a translucent tint; only what has to cover something takes the opaque `bg-sidebar`.
 - Nothing begins at the line where the sidebar and the page meet, or the line would show. A page's
   header has no fill of its own there, and a picture comes up from the line with a mask.
+- The right panel belongs to that sheet too. Beside a chat or a bot's page it is a pane of its own,
+  joined by one hairline. On a page without other panes, such as the issues, it is part of the page.
+- Headers, rows, lists and trees in the panel lie straight on the glass, because a fill of their own
+  would begin at the hairline. Only code, a terminal and a web page are a solid canvas, which fills its
+  whole scroller, the scrollbar's strip included.
+- A heading that content runs under takes `sticky-heading`. It covers only while it is stuck, and then
+  looks like the pane around it. Content that is cut off fades with a mask (`mask-b-from-*`), because a
+  gradient to `--background` would show on the glass.
 
 ## Start pages
 
@@ -113,6 +121,23 @@ title and buttons, and the caption buttons Windows draws over the page. The line
   [`DesktopWindow.ts`](../../apps/desktop/src/window/DesktopWindow.ts)). Change the two together.
 - A list starts right under its page's title: `WorkspacePageContainer` with `width="expanded"`.
 
+## Chat column
+
+A conversation and the box under it share one column, in threads and with bots. It stands in the
+middle of what is free, so the margins at its two sides are equal.
+
+- An open details card takes its room from the chat as a panel would
+  ([`chatCanvasLayout.ts`](../../apps/web/src/components/chat/chatCanvasLayout.ts)). The card is open
+  or folded for all threads at once, so changing threads does not move the column.
+- The comfortable width is 46, 51 or 56rem, whichever is nearest to 55% of the chat's pane. The pane is
+  the size container `.chat-pane`, and not the window: a panel beside the chat leaves it less room.
+- It grows in steps, because a width that follows the pane wraps the text anew in every frame while a
+  panel slides, and the slide stutters.
+- `--chat-content-max-width` holds the formula and not a length, so a new pane width restyles only the
+  lanes that use it. Each of them measures its nearest size container, so no other one may stand
+  between a lane and the pane, and the property must not be registered with `@property`.
+- With panel animations on, the column glides while the card slides.
+
 ## Shared parts
 
 Use these before drawing a form, a list or a status by hand.
@@ -143,7 +168,8 @@ Use these before drawing a form, a list or a status by hand.
   work, and how far it is with them.
 - [`SidebarFolderRow`](../../apps/web/src/components/sidebar/SidebarFolderRow.tsx): a project above
   its rows in a sidebar. Closed, it hides all of them, the open one too, and says how many there are
-  and whether one needs somebody. Only a move to a row inside opens it again without a click.
+  and whether one needs somebody. Only a move to a row inside opens it again without a click. Without
+  rows there is nothing to unfold, so a press adds the first one.
 
 A row reads the same everywhere: a 16px mark, one line of title, its age on the right, and a muted
 second line for the rest. No filled circle behind an icon, and no icon where a word already says it.

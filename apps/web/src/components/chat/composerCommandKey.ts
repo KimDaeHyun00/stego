@@ -17,7 +17,7 @@ import {
   collapseExpandedComposerCursor,
   composerSubmissionIntentForKey,
 } from "../../composer-logic";
-import { promptSuggestionToAccept } from "./usePromptSuggestion";
+import { suggestedReplyToAccept } from "./useSuggestedReply";
 import { type EnvironmentContextRecord, type ThreadContextRecord } from "@stego-dev/contracts";
 import { composerTargetKey } from "../../composerDraftStore";
 import {
@@ -30,7 +30,7 @@ import type { Dispatch, RefObject, SetStateAction } from "react";
 
 /**
  * The composer's key handling inside the editor: send shortcuts, the slash/mention menu,
- * prompt history on ArrowUp/ArrowDown, plan-mode toggle, accepting prompt suggestions, and list continuation.
+ * prompt history on ArrowUp/ArrowDown, plan-mode toggle, accepting a suggested reply, and list continuation.
  * Returns the editor's key handler; it reads the inputs captured by the render that built it.
  */
 export function composerCommandKeyHandler(input: {
@@ -87,9 +87,9 @@ export function composerCommandKeyHandler(input: {
     dispatchMode: ComposerDispatchMode,
     submissionIntent: ComposerSubmissionIntent,
   ) => void;
-  /** Predicted next prompt that Tab or ArrowRight fills into an empty composer; Escape dismisses it. */
-  readonly promptSuggestion: string | null;
-  readonly dismissPromptSuggestion: () => void;
+  /** The offered reply that Tab or ArrowRight fills into an empty composer; Escape dismisses it. */
+  readonly suggestedReply: string | null;
+  readonly dismissSuggestedReply: () => void;
 }) {
   const {
     keybindings,
@@ -124,8 +124,8 @@ export function composerCommandKeyHandler(input: {
     readComposerSnapshot,
     applyPromptReplacement,
     submitComposer,
-    promptSuggestion,
-    dismissPromptSuggestion,
+    suggestedReply,
+    dismissSuggestedReply,
   } = input;
 
   // The composer persists across threads. A recall from thread A must not
@@ -256,8 +256,8 @@ export function composerCommandKeyHandler(input: {
     const menuIsActive = trigger !== null;
     if (key === "Escape") {
       if (event.isComposing || event.keyCode === 229) return false;
-      if (!menuIsActive && promptSuggestion !== null && promptRef.current.length === 0) {
-        dismissPromptSuggestion();
+      if (!menuIsActive && suggestedReply !== null && promptRef.current.length === 0) {
+        dismissSuggestedReply();
         return true;
       }
       if (!menuIsActive) return false;
@@ -286,10 +286,10 @@ export function composerCommandKeyHandler(input: {
         return true;
       }
     }
-    const acceptedSuggestion = promptSuggestionToAccept(promptSuggestion, promptRef.current);
+    const acceptedReply = suggestedReplyToAccept(suggestedReply, promptRef.current);
     if (
       (key === "Tab" || key === "ArrowRight") &&
-      acceptedSuggestion !== null &&
+      acceptedReply !== null &&
       !menuIsActive &&
       !event.shiftKey &&
       !event.altKey &&
@@ -299,7 +299,7 @@ export function composerCommandKeyHandler(input: {
       event.keyCode !== 229
     ) {
       // The typing guard must see this draft, so an approval that lands next is not answered with it.
-      return applyPromptReplacement(0, 0, acceptedSuggestion);
+      return applyPromptReplacement(0, 0, acceptedReply);
     }
     if ((key === "ArrowUp" || key === "ArrowDown") && submissionIntent === null) {
       return navigatePromptHistory(key === "ArrowUp" ? "backward" : "forward", event);

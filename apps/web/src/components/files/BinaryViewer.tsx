@@ -434,7 +434,7 @@ export default function BinaryViewer(props: {
             aria-label={gt`Archive entries`}
             className="w-full border-separate border-spacing-0 text-xs"
           >
-            <thead className="sticky top-0 bg-background text-muted-foreground">
+            <thead className="sticky-heading text-muted-foreground">
               <tr>
                 <th scope="col" className="px-3 py-2 text-left font-normal">
                   <T context="column header, file name">Name</T>
@@ -511,7 +511,7 @@ export default function BinaryViewer(props: {
             aria-label={`${props.name}: ${rows.table}`}
             className="min-w-full border-separate border-spacing-0 text-xs"
           >
-            <thead className="sticky top-0 bg-background">
+            <thead className="sticky-heading">
               <tr>
                 {rows.columns.map((name) => (
                   <th

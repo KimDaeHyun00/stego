@@ -2077,6 +2077,23 @@ const T3_TOOL_SENTENCES: ReadonlyMap<string, T3ToolSentence> = new Map<string, T
     },
   ],
   [
+    "Stop\nStopping\nStopped\na bot's work",
+    {
+      detail: ({ status }: { status: string }) =>
+        msg`${select(
+          { status },
+          {
+            inProgress: "Stopping a bot's work",
+            completed: "Stopped a bot's work",
+            failed: "Failed to stop a bot's work",
+            declined: "Declined to stop a bot's work",
+            stopped: "Stopped before it stopped a bot's work",
+            other: "Stopping a bot's work",
+          },
+        )}`,
+    },
+  ],
+  [
     "Suggest\nSuggesting\nSuggested\nsomething to keep",
     {
       detail: ({ status }: { status: string }) =>
@@ -2089,6 +2106,40 @@ const T3_TOOL_SENTENCES: ReadonlyMap<string, T3ToolSentence> = new Map<string, T
             declined: "Declined to suggest something to keep",
             stopped: "Stopped suggesting something to keep",
             other: "Suggesting something to keep",
+          },
+        )}`,
+    },
+  ],
+  [
+    "Check\nChecking\nChecked\nthe routines",
+    {
+      detail: ({ status }: { status: string }) =>
+        msg`${select(
+          { status },
+          {
+            inProgress: "Checking the routines",
+            completed: "Checked the routines",
+            failed: "Failed to check the routines",
+            declined: "Declined to check the routines",
+            stopped: "Stopped checking the routines",
+            other: "Checking the routines",
+          },
+        )}`,
+    },
+  ],
+  [
+    "Update\nUpdating\nUpdated\nthe routines",
+    {
+      detail: ({ status }: { status: string }) =>
+        msg`${select(
+          { status },
+          {
+            inProgress: "Updating the routines",
+            completed: "Updated the routines",
+            failed: "Failed to update the routines",
+            declined: "Declined to update the routines",
+            stopped: "Stopped updating the routines",
+            other: "Updating the routines",
           },
         )}`,
     },

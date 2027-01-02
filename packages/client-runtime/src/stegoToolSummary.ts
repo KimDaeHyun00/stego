@@ -1233,10 +1233,20 @@ export function summarizeT3ToolCalls(
           );
       break;
     }
+    case "bot-stop": {
+      label = done ? resolve(msg`Stopped a bot's work`) : resolve(msg`Tried to stop a bot's work`);
+      break;
+    }
     case "bot-learn": {
       label = done
         ? resolve(msg`Suggested something to keep`)
         : resolve(msg`Tried to suggest something to keep`);
+      break;
+    }
+    case "bot-routine": {
+      label = done
+        ? resolve(msg`Updated the routines`)
+        : resolve(msg`Tried to update the routines`);
       break;
     }
     case "swarm": {

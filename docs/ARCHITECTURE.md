@@ -38,7 +38,7 @@ Supported strategies are `leastUsed`, `earliestReset`, `roundRobin`, and `priori
 
 ## Failure and failover behavior
 
-The server reports each member's account-wide usage windows before every selection and snapshot, so a respawned daemon never works from missing usage. When a turn reports a quota wall or rate limit, the server reports a distinct quota or rpm cooldown for that account. A successful turn clears error backoff.
+The server reports each member's account-wide usage windows before every selection and snapshot, so a respawned daemon never works from missing usage. When a turn reports a quota wall or rate limit, the server reports a distinct quota or rpm cooldown for that account. A quota wall that names no reset cools the account for an hour, or until a turn completes there. A successful turn clears error backoff. While every member cools down for more than five minutes, a turn that starts goes to another account with room, unless the user turned that off or a failover chain starts at the pool.
 
 If automatic failover is enabled, usage-limit recovery first tries the current pool again. A compatible same-driver move can restart and resume when the provider continuation identity matches. Otherwise the orchestrator creates a full-context handoff from the visible thread history.
 

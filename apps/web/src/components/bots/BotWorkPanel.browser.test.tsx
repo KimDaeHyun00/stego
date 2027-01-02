@@ -59,6 +59,7 @@ vi.mock("~/state/query", () => ({
 
 vi.mock("~/state/entities", () => ({
   useQuietThreadProjection: () => state.structure,
+  useQuietThreadShell: () => null,
   useTimelineVisibleTurnItems: () => state.rows,
 }));
 

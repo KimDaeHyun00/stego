@@ -67,7 +67,6 @@ export const RPC_REQUIRED_SCOPES = {
   [ORCHESTRATION_V2_WS_METHODS.subscribeShell]: AuthOrchestrationReadScope,
   [ORCHESTRATION_V2_WS_METHODS.subscribeThread]: AuthOrchestrationReadScope,
   [ORCHESTRATION_V2_WS_METHODS.subscribeCommandOutput]: AuthOrchestrationReadScope,
-  [ORCHESTRATION_V2_WS_METHODS.subscribePromptSuggestion]: AuthOrchestrationReadScope,
   [WS_METHODS.projectsMutate]: AuthOrchestrationOperateScope,
   [WS_METHODS.serverProbe]: AuthOrchestrationReadScope,
   [WS_METHODS.serverGetConfig]: AuthOrchestrationReadScope,
@@ -152,6 +151,8 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.botsFilesRead]: AuthOrchestrationReadScope,
   [WS_METHODS.botsUsage]: AuthOrchestrationReadScope,
   [WS_METHODS.botsUsageBoard]: AuthOrchestrationReadScope,
+  // Writing one spends model use.
+  [WS_METHODS.suggestedReplyGet]: AuthOrchestrationOperateScope,
   [WS_METHODS.workLogSubscribe]: AuthOrchestrationReadScope,
   [WS_METHODS.workLinksList]: AuthOrchestrationReadScope,
   [WS_METHODS.workRulesSubscribe]: AuthOrchestrationReadScope,

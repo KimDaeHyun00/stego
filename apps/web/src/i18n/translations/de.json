@@ -1419,8 +1419,12 @@
       }
     ]
   ],
+  "41d3ce72e843d722": "Arbeit eines Bots gestoppt",
+  "b27779dd27c4d890": "Versuchte, die Arbeit eines Bots zu stoppen",
   "99cadc030df0ce1d": "Etwas zum Merken vorgeschlagen",
   "9e6c2bacd699433c": "Versucht, etwas zum Merken vorzuschlagen",
+  "bee5ffe174ab7980": "Routinen aktualisiert",
+  "248c5c584d28b549": "Versucht, die Routinen zu aktualisieren",
   "e0cb838355331a39": [
     [
       "count",
@@ -5836,6 +5840,20 @@
       }
     ]
   ],
+  "3844b1a22bd59e90": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Arbeit eines Bots gestoppt",
+        "declined": "Stoppen der Arbeit eines Bots abgelehnt",
+        "failed": "Arbeit eines Bots konnte nicht gestoppt werden",
+        "inProgress": "Arbeit eines Bots wird gestoppt",
+        "other": "Arbeit eines Bots wird gestoppt",
+        "stopped": "Stoppen der Arbeit eines Bots abgebrochen"
+      }
+    ]
+  ],
   "89f7c6d44575ab3f": [
     [
       "status",
@@ -5847,6 +5865,34 @@
         "inProgress": "Etwas zum Merken wird vorgeschlagen",
         "other": "Etwas zum Merken wird vorgeschlagen",
         "stopped": "Vorschlag zum Merken abgebrochen"
+      }
+    ]
+  ],
+  "209fe6519e409851": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Routinen geprüft",
+        "declined": "Prüfen der Routinen abgelehnt",
+        "failed": "Routinen konnten nicht geprüft werden",
+        "inProgress": "Routinen werden geprüft",
+        "other": "Routinen werden geprüft",
+        "stopped": "Prüfen der Routinen abgebrochen"
+      }
+    ]
+  ],
+  "f83d4e0e61741eff": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Routinen aktualisiert",
+        "declined": "Aktualisieren der Routinen abgelehnt",
+        "failed": "Routinen konnten nicht aktualisiert werden",
+        "inProgress": "Routinen werden aktualisiert",
+        "other": "Routinen werden aktualisiert",
+        "stopped": "Aktualisieren der Routinen abgebrochen"
       }
     ]
   ],
@@ -6258,8 +6304,11 @@
   "97c920e64027b2bd": "Bots des Teams auflisten",
   "9ba78d7069de708f": "Arbeit an einen Bot übergeben",
   "c06b8f2357dcddf1": "Arbeit der Bots prüfen",
+  "5569831f1ce0d3a5": "Arbeit eines Bots stoppen",
   "501efd52e1ee6a93": "Neue Bots vorschlagen",
   "56717b15424a50e8": "Etwas zum Merken vorschlagen",
+  "52665a38a69a2650": "Routinen prüfen",
+  "839544cd3e98f76a": "Routinen aktualisieren",
   "b77bd7bdd63ad5e9": "Swarm starten",
   "5549d947fd0d0fac": "Auf dem Board des Swarms posten",
   "2ae3aa2e2b0761c0": "Board des Swarms lesen",
@@ -8573,6 +8622,7 @@
     ]
   ],
   "a23adc330fb9a3a3": "Weniger anzeigen",
+  "eee55f379809f92f": "Weitere Projekte",
   "fe5f1534c99e4ced": "Braucht dich",
   "1c8202dc72ed807c": "Angeheftet",
   "3b9253caa570fffe": "Aktiv",
@@ -9902,6 +9952,9 @@
   "d443381056a9f613": "Leitet alle Projekte. Du sprichst nur mit einem Bot.",
   "420628fd6f57c528": "Organigramm",
   "03919bf9cf3b76b9": "Ziehe eine Karte auf eine andere oder klicke sie mit der rechten Maustaste an, um einen Bot zu verschieben.",
+  "5e86ed2338772555": "Routinen",
+  "25058ad50d935408": "Routine",
+  "ce20acdd29418dee": ["Routine ", ["name"], " öffnen"],
   "7fac62d6ff31a6b3": [
     ["host"],
     " ist nicht angemeldet, daher kann dieser Bot noch keine Pull Requests oder Issues lesen."
@@ -9972,6 +10025,7 @@
   "fa68bbc238232ff1": "Verified",
   "afe1e5380caf8989": "Archived",
   "a53bfce15a9e9bdd": "Hängt fest",
+  "7ef1eaf153f48b3e": "Wartet",
   "852726cb2574da2f": "Der Bot-Charakter konnte nicht geändert werden.",
   "79fa492278c626a5": "History",
   "b2ee4206eda4da66": "Rechtes Panel umschalten",
@@ -10022,6 +10076,7 @@
   "3efe9450d1a16066": "Neuer Kontext konnte nicht gestartet werden.",
   "e594d05ee1506071": "Neuer Kontext gestartet",
   "a7a269be80880e5b": ["Die nächste Nachricht an ", ["bot"], " öffnet einen neuen Thread."],
+  "72c34410e07595b7": "Die Routine konnte nicht ausgeführt werden.",
   "967379e24f7b176b": "Workflows aktivieren, um Swarm zu nutzen",
   "0b92c30299789863": "Swarms nutzen die Hintergrund-Workflow-Engine von Stego, um Aufgaben zu planen, mehrere Agenten parallel auszuführen und Schritte fortzusetzen. Auf diesem Server ist sie derzeit deaktiviert.",
   "c163e3cd422163ee": "Swarms nutzen die Hintergrund-Workflow-Engine von Stego, um Aufgaben zu planen, mehrere Agenten parallel auszuführen und Schritte fortzusetzen. Aktiviere sie unter Einstellungen → Labs → Workflows.",
@@ -10068,6 +10123,11 @@
   "670d029ec64ebfe1": "Google möchte, dass du dein Konto bestätigst, bevor ich weitermachen kann.",
   "a88a8bd4dee7112b": "Mit den aktuellen Einstellungen ließ sich das nicht starten.",
   "b84a2ba3409d741d": "Mein KI-Dienst hatte ein Problem, deshalb ist das noch nicht fertig.",
+  "7013e04bced15ce1": "Ich warte, bis ich dran bin",
+  "95eaad5a6a1d034a": ["Ich warte bis ", ["time"], " und mache dann weiter"],
+  "a1dd183ccbfee6dc": "Etwas ist dazwischengekommen. Ich versuche es von selbst noch einmal",
+  "64b0c37c680044f2": "Kontingent aufgebraucht. Ich mache weiter, sobald wieder etwas frei ist",
+  "b00622e394091cb0": ["Kontingent aufgebraucht. Weiter geht es spätestens: ", ["time"]],
   "b355b1bd2946be09": "Arbeitsregeln öffnen",
   "91aadfc843c600de": "Google-Konto bestätigen",
   "95a4d75880de9b1c": "Die Bot-Dateien konnten nicht gelesen werden",
@@ -10198,6 +10258,7 @@
   "a678242327c2fafc": "Discard edits",
   "e04df0aa4c7bceef": "Nicht speichern",
   "843f4220ea4a9a02": "Arbeitet an mehreren Teilen gleichzeitig",
+  "5274e0fdc6fa45c5": "Wird gestoppt…",
   "98688e2516f72397": [
     [
       "count",
@@ -10208,6 +10269,7 @@
       }
     ]
   ],
+  "dae119349d6af01d": "Ich warte auf etwas, das im Hintergrund läuft",
   "cd593be2ebe7f3b3": "Schreibt einen Plan",
   "0eb5c38a1e9afea6": "Schreibt",
   "254cca2ba9f9dc24": "Legt los",
@@ -10256,6 +10318,7 @@
   "739debb4259fc9eb": "Der Swarm konnte sein Ziel nicht erreichen",
   "7f4a79c46b57db5f": "Der Swarm ist fehlgeschlagen",
   "44a96680e3ec8bc2": "Swarm öffnen",
+  "0ba42000e4014da5": "Fehlgeschlagen",
   "b349f7ebe462c779": "Cancelled",
   "c2497530ef5689c3": "Gestoppt",
   "e56127b3b3891df6": "Failed",
@@ -10269,15 +10332,28 @@
   "895a4f59927030b2": "Wird gesendet, sobald der Server zurück ist",
   "2cb70c8709566f23": "Wird gesendet…",
   "ecf8bfd2a92ab47b": ["Arbeit von ", ["name"], " öffnen, die dies zugewiesen hat"],
+  "539e69bdd946468b": ["Ergänzt von ", ["name"]],
   "70c855b430484fa6": ["Zugewiesen von ", ["name"]],
   "521527791938d629": ["Gemeldete Arbeit von ", ["name"], " öffnen"],
+  "1590e5ce30ee5843": "ist noch dabei",
   "3fe2e4c4a341b146": "hat eine Frage",
   "cb771e47a2250859": "hat berichtet",
   "2b1b5d3c78bb0c35": ["hat berichtet · ", ["outcome"]],
   "8f436a77985ef204": "Send this as work",
   "fc4524549a538381": "Vor dem Lesen abgebrochen",
+  "73295420fefde3aa": ["Vor dem Lesen von ", ["bot"], " abgebrochen"],
   "c354d7744802ebf6": "Deine Antwort",
   "4677cb8c2a2aced8": "Aufgabe",
+  "c6758fd83c413a3b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Noch ", ["count"], " Bericht anzeigen"],
+        "other": ["Noch ", ["count"], " Berichte anzeigen"]
+      }
+    ]
+  ],
   "bba3b5fbc160c0b6": "Bearbeiten",
   "51f10dd23308909e": "Entfernen",
   "2745d9d92eb03522": "Ein Teammitglied hat berichtet",
@@ -10333,6 +10409,7 @@
       }
     ]
   ],
+  "6b460e51bb5ef11d": "Alles stoppen",
   "ace3070cbeb32e31": "Weniger anzeigen",
   "8993a70f71458fe6": "Selbst erstellen",
   "cb2c2ca7b5b67fdf": "Teams",
@@ -10449,7 +10526,6 @@
   "dcb200a3781ed48b": "Aktiv",
   "4f7ea0cbd22eaf0e": "Die Routine konnte nicht gespeichert werden.",
   "bf501e8ad682bae4": "Die Routine konnte nicht gelöscht werden.",
-  "72c34410e07595b7": "Die Routine konnte nicht ausgeführt werden.",
   "55cc028bbade2a8f": "Ausführung eingereiht",
   "c822644918042b5b": [["Die Anweisung liegt in der Warteschlange von ", ["_gt_1"], "."]],
   "3bb6704f3e6b6dd8": "Beschreibe, was dieser Bot tun soll.",
@@ -10473,8 +10549,8 @@
   "21d0ab2cb7685f9c": "Nicht jetzt",
   "9907874ad7c7f7d3": "Letzte Ausführung startete nicht",
   "ee29435a561b86a5": "Nicht geplant",
-  "0d72d0f07308f553": [["", ["_gt_1"], " aktivieren"]],
   "709d86689f6886fc": "Die Routine konnte nicht aktualisiert werden.",
+  "0d72d0f07308f553": [["", ["_gt_1"], " aktivieren"]],
   "ae333e1e6cdaba34": "Routinen werden geladen",
   "a8b3010ad8e3d3a9": [
     ["bot"],
@@ -10488,7 +10564,6 @@
   "ee3624f690dee81b": "Jetzt ausführen",
   "4d1c5bb2b01074f8": "Pausieren",
   "cce906b01b3a034a": "Fortsetzen",
-  "5e86ed2338772555": "Routinen",
   "099d460c132df3c5": "Pausiert",
   "00d12a9379981adc": "Abgeschlossen",
   "c88f30b05c0106f7": "Wer soll es machen?",
@@ -10592,7 +10667,6 @@
   "967cea1fd0c5a715": "Back to the bot",
   "f1107fe9eba31cbb": "Genehmigung nötig",
   "20f2bf651ad24bbe": "Antwort nötig",
-  "0ba42000e4014da5": "Fehlgeschlagen",
   "708d0df0c2804cfb": "Idle",
   "4ba63730cfe328e8": "Master",
   "c025b509367cc6ac": "Kapitän",
@@ -10804,10 +10878,20 @@
   "0a09fa91f92ea690": "Aufgabe zuweisen",
   "4947bd44227df6c6": "Bot für die Zuweisung wählen",
   "0d32f864cd7198a1": "Laufende Swarms",
-  "5274e0fdc6fa45c5": "Wird gestoppt…",
   "e835c90c66c7e33e": "Diese Arbeit stoppen",
+  "5a9a91f2d8c5171d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Diese Arbeit stoppen, auch den Teil von ", ["count"], " anderen Bot"],
+        "other": ["Diese Arbeit stoppen, auch die Teile von ", ["count"], " anderen Bots"]
+      }
+    ]
+  ],
   "7e4867affdc5944d": "Wird von einem frischen Prüfer kontrolliert.",
   "f806b574afe23782": "Das ist nicht fertig geworden.",
+  "fdf8e102b24024aa": ["Gestoppt von ", ["bot"]],
   "70271664adc1453d": "Fertig. Ich habe nichts weiter zu berichten.",
   "64718c51cac41363": "Arbeit ansehen",
   "4dfe32ac16cb370e": "Fertig, aber es ist unklar, ob das Ergebnis geprüft wurde.",
@@ -11136,7 +11220,6 @@
   "5ab6871c01dee1db": "Gib deine eigene Antwort ein oder lass das Feld leer, um die ausgewählte Option zu verwenden",
   "dda50387fe076103": "Wähle oben ein Projekt, um einen Thread zu starten",
   "94722bcbd8fb621e": "Aktiviere einen Anbieter in den Einstellungen, um eine Nachricht zu senden",
-  "aa043d5d3cbc027c": "Vorgeschlagenen Prompt verwenden",
   "1729510a38d64340": "Live-Transkription",
   "f8f53a7be3e36bb7": [
     "Wechseln zu",
@@ -12176,6 +12259,7 @@
   "bfec903268f98568": "fehlgeschlagen",
   "f89100d54ae622a7": "abgebrochen",
   "80c1884a08d542b2": "unterbrochen",
+  "2f8dfff0499404a7": "Vorgeschlagene Antwort verwenden",
   "a004925201ea5f96": ["Terminal-Auszug, ", ["label"]],
   "f983c86e40757526": ["Zeile ", ["lineStart"]],
   "5ab46cb99970414f": "Erfasste Terminal-Ausgabe",
@@ -19498,8 +19582,6 @@
   "aa563a3e67781f17": "Limit für leere Prüfverläufe zurücksetzen",
   "cc8ba418826c62db": "Limit für leere Prüfverläufe",
   "bb45f1f3e73b1a88": "Gemischt",
-  "f3b0b93f97762fce": "Schlägt nach einer Antwort von Claude oder Codex eine Folgenachricht im Eingabefeld vor. Mit Tab übernehmen. Verbraucht eine Cache-Anfrage pro Vorschlag (Codex 0.165+; Claude nach Neustart).",
-  "ab8c13ed56c1c28b": "Nächsten Prompt vorschlagen",
   "87a95a22006fcdc9": "Lässt Stego die Anmeldung für HTTP-MCP-Tools verwalten, sodass keine Zugangsdaten in Agent-Konfigs liegen. Anderswo angemeldete Tools müssen hier neu angemeldet werden; offene Threads übernehmen dies nach Neustart.",
   "889c35cc22f62748": "MCP-Gateway",
   "a9a30551ce8c448f": "Simlock-Geräte-Hosts",
@@ -21790,6 +21872,9 @@
   "2853fd05d87932f7": "Für Thread-Titel und andere generierte Texte. Die Versionskontrolle hat eine eigene Einstellung. Textgeneratoren aus „Anbieter“ erscheinen ebenfalls hier.",
   "539e8eba01e1978b": "Modell für Textgenerierung auf Standard zurücksetzen",
   "05747a6c1e5a21d8": "Modell für Textgenerierung nicht gespeichert",
+  "a595e7fe47d7490a": "Ein leeres Eingabefeld zeigt eine Antwort, die du vielleicht senden möchtest, in Threads und bei Bots. Tab übernimmt sie. Jede ist eine kleine Anfrage an das Modell für Textgenerierung.",
+  "d5e0db88d725316b": "Antwortvorschläge auf Standard zurücksetzen",
+  "a02a92c1ef18d378": "Antwortvorschläge",
   "cd3bbca43f9ed096": "Die ausgewählten Ziele verwenden unterschiedliche Streaming-Modi.",
   "8875da1dd20012e8": "Antwort-Streaming auf Standard zurücksetzen",
   "474db3fce8eb73f9": "Updates",
@@ -22106,7 +22191,6 @@
   "5100b41c18d510a4": "beta anderen rechner verknüpfen vps peer agenten dort arbeiten delegieren",
   "250a9fc4b7e8bbda": "beta workflow dauerhafte läufe automatisierung schritte zeitplan webhook ordner",
   "a212c047d47e6738": "workflow verlauf aufbewahrung löschen übersprungene läufe leere prüfungen webhook",
-  "7e4e0b984dd8e00d": "beta tab autovervollständigung nächste nachricht vorhersagen claude codex ghost text",
   "68cb5aca87d53d1d": "beta mcp server gateway anmelden oauth token claude codex connector proxy",
   "6c09c8eca7fa5da8": "Simlock-Geräte-Hosts (Alpha)",
   "f64cfb78d6194173": "beta alpha simlock callstack simulator emulator ios android pool lease gateway",
@@ -22182,6 +22266,7 @@
   "d5a157cc8a5c372f": "bestätigung desktop app beenden direkt halten doppelklick zweimal drücken",
   "bed4704b95c0dafd": "bilder erzeugen bild foto illustration zeichnen chatgpt codex nano banana gemini google antigravity",
   "2446344cc0192553": "generierte thread-titel versionskontrolle inhalt standard anbieter",
+  "8bd9004a881fccbc": "antwort vorschlagen nächster prompt nachricht tab autovervollständigung vorhersagen ghost text bot",
   "d503b7b5c884e329": "generierte thread-titel prompt benutzerdefiniert stil benennung umbenennen neu generieren",
   "4a586e2689f2d497": "info nach updates suchen herunterladen installieren upgrade version",
   "44d8a71d6a8af6ff": "release-kanal stabil latest nightly vorabversion",

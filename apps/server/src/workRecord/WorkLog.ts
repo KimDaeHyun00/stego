@@ -33,11 +33,16 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as BotChangeEvents from "../bots/BotChangeEvents.ts";
 import { botProse } from "../bots/botProse.ts";
 import { OWNER_TASK_CONDITION } from "../bots/ownerTask.ts";
+import { turnOrder } from "../bots/turnOrder.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import { messageSearchText } from "../orchestration-v2/messageSearchIndex.ts";
 import * as LiveSwarmStore from "../swarm/LiveSwarmStore.ts";
 import { carriesOn, closingWords, isHousekeeping } from "./workLogText.ts";
-import { OWN_MESSAGE_CONDITION, OWN_THREAD_CONDITION } from "./ownMessage.ts";
+import {
+  CONTINUING_RUN_CONDITION,
+  OWN_MESSAGE_CONDITION,
+  OWN_THREAD_CONDITION,
+} from "./ownMessage.ts";
 import * as WorkNotes from "./WorkNotes.ts";
 import { workNoteAt, workNotesPrompt } from "./workNoteText.ts";
 
@@ -110,6 +115,7 @@ interface TaskRow {
   readonly thread_id: string | null;
   readonly reply_to_task_id: string | null;
   readonly created_at: string;
+  readonly started_at: string | null;
   readonly completed_at: string | null;
   readonly parts_working: number;
   readonly title: string;
@@ -205,7 +211,7 @@ function stateOfRuns({ runs }: RunSegment): WorkLogState {
   }
 }
 
-/** Each task with the answers, reports and short replies that went on with it. */
+/** Each task with the answers, reports and short replies that went on with it, the last word last. */
 function chainsOf(rows: ReadonlyArray<TaskRow>): ReadonlyArray<TaskChain> {
   const chains = new Map<string, TaskChain>();
   const latestOfBot = new Map<string, TaskChain>();
@@ -231,7 +237,11 @@ function chainsOf(rows: ReadonlyArray<TaskRow>): ReadonlyArray<TaskChain> {
     chains.set(row.root_id, chain);
     latestOfBot.set(row.bot_id, chain);
   }
-  return [...new Set(chains.values())];
+  const all = [...new Set(chains.values())];
+  const order = ({ status, started_at: startedAt, completed_at: completedAt }: TaskRow) =>
+    turnOrder({ status, startedAt, completedAt });
+  for (const { tasks } of all) tasks.sort((a, b) => order(a).localeCompare(order(b)));
+  return all;
 }
 
 function stateOfTasks({ tasks }: TaskChain): WorkLogState {
@@ -331,11 +341,7 @@ const make = Effect.gen(function* () {
         run.status,
         run.requested_at,
         run.completed_at,
-        COALESCE(
-          json_extract(run.payload_json, '$.restartContinuationOfRunId'),
-          json_extract(run.payload_json, '$.usageLimitContinuationOfRunId'),
-          json_extract(run.payload_json, '$.manualContinuationOfRunId')
-        ) IS NOT NULL AS continues,
+        (${sql.literal(CONTINUING_RUN_CONDITION)}) AS continues,
         messages.message_id,
         ${text} AS instruction,
         json_extract(messages.payload_json, '$.createdBy') AS created_by,
@@ -505,6 +511,7 @@ const make = Effect.gen(function* () {
         task.thread_id,
         task.reply_to_task_id,
         task.created_at,
+        task.started_at,
         task.completed_at,
         EXISTS (
           SELECT 1
@@ -522,6 +529,8 @@ const make = Effect.gen(function* () {
       FROM chain
       JOIN bot_tasks AS task ON task.task_id = chain.task_id
       JOIN bots AS bot ON bot.bot_id = task.bot_id
+      -- Another turn of the same work read it and has the say.
+      WHERE task.joined_task_id IS NULL
     `;
     const asked = rows
       .filter((row) => row.root_id === row.task_id)

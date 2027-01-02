@@ -18,3 +18,14 @@
       var(--chat-timeline-gutter, 0px)
   );
 }
+
+/* The chat makes room for the details card as the card slides, instead of jumping aside. */
+[data-panel-animations="true"] [data-chat-glides] {
+  :is(.chat-composer-lane, .messages-timeline-scroll) {
+    transition: padding-inline-end var(--panel-animation-duration) ease-out;
+  }
+
+  :is(.chat-scroll-to-bottom, .chat-banner-lane) {
+    transition: inset-inline-end var(--panel-animation-duration) ease-out;
+  }
+}

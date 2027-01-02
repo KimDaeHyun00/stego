@@ -18,6 +18,7 @@ import {
 } from "@stego-dev/contracts";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
@@ -84,7 +85,7 @@ it.effect("idle sweeps skip SQL until the next wake time or a relevant event", (
           Layer.mock(Orchestrator.OrchestratorV2)({
             streamDomainEvents: Stream.fromQueue(events),
           }),
-          Layer.mock(PoolService.PoolService)({}),
+          Layer.mock(PoolService.PoolService)({ restingWithRoom: Effect.succeed([]) }),
           layerNoOtherAccounts,
           Layer.mock(ServerSettings.ServerSettingsService)({
             getSettings: Effect.succeed({
@@ -490,6 +491,7 @@ describe("going on with any other account", () => {
       readonly settings?: Partial<ServerSettingsValue>;
       readonly text?: string;
       readonly refusals?: number;
+      readonly resting?: string;
     },
     test: (seen: {
       readonly sent: Queue.Queue<OrchestrationV2ServerCommand>;
@@ -513,7 +515,12 @@ describe("going on with any other account", () => {
           Layer.mergeAll(
             Scheduler.layer,
             layerAdapters,
-            Layer.mock(PoolService.PoolService)({ reportUsageLimit: () => Effect.void }),
+            Layer.mock(PoolService.PoolService)({
+              reportUsageLimit: () => Effect.void,
+              restingWithRoom: Effect.succeed(
+                input.resting === undefined ? [] : [ProviderInstanceId.make(input.resting)],
+              ),
+            }),
             Layer.mock(ProviderRegistry.ProviderRegistry)({
               getProviders: Effect.sync(() => accounts),
             }),
@@ -572,6 +579,7 @@ describe("going on with any other account", () => {
                       status: "running",
                       ordinal: 2,
                       usageLimitContinuationOfRunId: command.usageLimitContinuationOfRunId,
+                      manualContinuationOfRunId: command.manualContinuationOfRunId,
                     };
                   return Queue.offer(sent, command).pipe(
                     Effect.as({ sequence: 1, storedEvents: [] }),
@@ -580,6 +588,8 @@ describe("going on with any other account", () => {
             }),
             Layer.mock(Orchestrator.OrchestratorV2)({
               streamDomainEvents: Stream.never,
+              getThreadEventSequence: () => Effect.succeed(0),
+              streamStoredEventsFrom: () => Stream.never,
               autoArmLimitRecovery: ({ limitRecovery }) =>
                 Effect.suspend(() => {
                   thread = {
@@ -619,7 +629,19 @@ describe("going on with any other account", () => {
 
   it.effect("moves a plain thread to another provider, with its files and a bot's rules", () =>
     run(
-      { thread: limited(), accounts: [account("codex", 100), account("claudeAgent", 20)] },
+      {
+        thread: limited(),
+        accounts: [account("codex", 100), account("claudeAgent", 20), account("claudeAgent_b", 0)],
+        settings: {
+          providerInstances: {
+            [ProviderInstanceId.make("claudeAgent_b")]: {
+              driver: ProviderDriverKind.make("claudeAgent"),
+            },
+          },
+        },
+        // It refused another thread, whatever its usage says.
+        resting: "claudeAgent_b",
+      },
       ({ hiddenInputs, sent }) =>
         Effect.gen(function* () {
           const command = yield* Queue.take(sent);
@@ -710,29 +732,86 @@ describe("going on with any other account", () => {
     ),
   );
 
-  it.effect.each([
-    ["just before the reset", DateTime.formatIso(DateTime.makeUnsafe(nowMs + 60_000))],
-    ["with no reset known", null],
-  ] as const)("moves a bot's task an hour later when its dispatcher asks, %s", ([, resetAt]) =>
+  const taskId = BotTaskId.make("task:1");
+  const waitWithTask = (
+    recovery: UsageLimitRecoveryWorker.UsageLimitRecovery["Service"],
+    whileWaiting: Effect.Effect<unknown> = Effect.never,
+  ) => {
+    const { id: threadId, latestRunId } = limited();
+    return recovery
+      .continuation({ threadId, runId: latestRunId!, taskId, whileWaiting })
+      .pipe(Effect.orDie, Effect.forkChild);
+  };
+
+  it.effect("moves a bot's task for the dispatcher that waits for it, an hour later too", () =>
     run(
       {
         thread: limited({
           continuedBy: "bot",
           // Its helpers worked since.
           latestRunCompletedAt: DateTime.makeUnsafe(nowMs - HOUR_MS),
-          usageLimitResetAt: resetAt,
         }),
         accounts: [account("codex", 100), account("claudeAgent", 0)],
       },
       ({ hiddenInputs, recovery, sent }) =>
         Effect.gen(function* () {
-          const taskId = BotTaskId.make("task:1");
-          yield* recovery.moveOn({ threadId: ThreadId.make("thread:limited"), taskId });
+          const waiting = yield* waitWithTask(recovery, Effect.die("It never had to wait."));
           assert.equal(wentTo(yield* Queue.take(sent))?.instanceId, "claudeAgent");
           assert.deepEqual(
             [...hiddenInputs.values()].map((hidden) => hidden.taskId),
             [taskId],
           );
+          yield* TestClock.adjust("1 second");
+          assert.equal(yield* Fiber.join(waiting), "run:next");
+        }),
+    ),
+  );
+
+  it.effect.each([
+    ["at the reset", DateTime.formatIso(DateTime.makeUnsafe(nowMs + 2 * HOUR_MS)), 120],
+    ["after an hour where none was named", null, 60],
+  ] as const)(
+    "with every account full a bot's task asks its own again %s",
+    ([, usageLimitResetAt, minutes]) =>
+      run(
+        {
+          thread: limited({
+            continuedBy: "bot",
+            latestRunCompletedAt: DateTime.makeUnsafe(nowMs),
+            usageLimitResetAt,
+          }),
+          accounts: [account("codex", 100), account("claudeAgent", 100)],
+        },
+        ({ recovery, sent }) =>
+          Effect.gen(function* () {
+            const waiting = yield* waitWithTask(recovery);
+            yield* TestClock.adjust(`${minutes - 1} minutes`);
+            assert.equal(yield* Queue.size(sent), 0);
+            yield* TestClock.adjust("2 minutes");
+            // No account of its own: it goes on where it stopped.
+            const command = yield* Queue.take(sent);
+            assert(command.type === "message.dispatch");
+            assert.isUndefined(command.modelSelection);
+            assert.equal(yield* Fiber.join(waiting), "run:next");
+          }),
+      ),
+  );
+
+  it.effect("a wait ends early once there is another way on", () =>
+    run(
+      {
+        thread: limited({ continuedBy: "bot" }),
+        accounts: [account("codex", 100)],
+      },
+      ({ recovery, sent }) =>
+        Effect.gen(function* () {
+          const otherWay = yield* Deferred.make<void>();
+          const waiting = yield* waitWithTask(recovery, Deferred.await(otherWay));
+          yield* TestClock.adjust("10 minutes");
+          assert.isUndefined(waiting.pollUnsafe());
+          yield* Deferred.succeed(otherWay, undefined);
+          assert.isUndefined(yield* Fiber.join(waiting));
+          assert.equal(yield* Queue.size(sent), 0);
         }),
     ),
   );

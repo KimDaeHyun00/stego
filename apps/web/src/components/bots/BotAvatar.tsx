@@ -41,7 +41,10 @@ function useBotFace(activity: BotActivity | undefined, switched: boolean): BotFa
   const passed = useDeadlinePassed(deadline);
   if (switched) return "switching";
   if (activity?.pending ?? activity?.hire) return "asking";
-  if (activity?.working) return latest?.status === "planning" ? "thinking" : "working";
+  if (activity?.working) {
+    if (activity.current?.failureDetail) return "cooldown";
+    return latest?.status === "planning" ? "thinking" : "working";
+  }
   if (failure !== null) return deadline === null ? "blocked" : passed ? "idle" : "cooldown";
   if (latest?.status === "failed") return "failed";
   return recent !== null && !passed ? "happy" : "idle";

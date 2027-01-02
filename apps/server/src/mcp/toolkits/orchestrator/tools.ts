@@ -5,8 +5,14 @@ import {
   OrchestratorMcpBotLearnResult,
   OrchestratorMcpBotListInput,
   OrchestratorMcpBotListResult,
+  OrchestratorMcpBotRoutinesInput,
+  OrchestratorMcpBotRoutinesResult,
+  OrchestratorMcpBotScheduleInput,
+  OrchestratorMcpBotScheduleResult,
   OrchestratorMcpBotSendInput,
   OrchestratorMcpBotSendResult,
+  OrchestratorMcpBotStopInput,
+  OrchestratorMcpBotStopResult,
   OrchestratorMcpBotTasksInput,
   OrchestratorMcpBotTasksResult,
   OrchestratorMcpCapabilitiesInput,
@@ -156,9 +162,10 @@ const BotListTool = Tool.make("bot_list", {
   .annotate(Tool.Idempotent, true)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromNonBotThreads);
 
+// That words reach work that runs follows OpenClaw's `/steer` and `sessions_send` (MIT).
 const BotSendTool = Tool.make("bot_send", {
   description:
-    "Assign work to a teammate bot. It runs in the teammate's own workspace and memory, and the completion reports back to you as a queued message: end your turn instead of waiting. Write `prompt` self-contained, because the teammate sees none of this conversation. kind 'chat' asks a read-only question; default 'task' is tracked work.",
+    "Assign work to a teammate bot. It runs in the teammate's own workspace and memory, and the completion reports back to you as a queued message: end your turn instead of waiting. Write `prompt` self-contained, because the teammate sees none of this conversation. kind 'chat' asks a read-only question; default 'task' is tracked work. With `taskId` the words join a job that is not over, also while the bot is at it: use it for a correction, an answer or one more point, not a second assignment. To the bot that gave you the present work it is word from the middle of that work, for what cannot wait for your result: news the owner needs now, or a question only that bot can settle. Your work goes on meanwhile.",
   parameters: OrchestratorMcpBotSendInput,
   success: OrchestratorMcpBotSendResult,
   failure: OrchestratorMcpFailure,
@@ -172,7 +179,7 @@ const BotSendTool = Tool.make("bot_send", {
 
 const BotTasksTool = Tool.make("bot_tasks", {
   description:
-    "List the work you delegated to teammate bots and its status. Completion reports arrive on their own, so read this only to reconcile several assignments at once, never to poll.",
+    "List the work you delegated to teammate bots and its status, or with `botId` all that one bot still has to do. Completion reports arrive on their own, so read this only to reconcile several assignments at once or to find what to stop, never to poll.",
   parameters: OrchestratorMcpBotTasksInput,
   success: OrchestratorMcpBotTasksResult,
   failure: OrchestratorMcpFailure,
@@ -182,6 +189,22 @@ const BotTasksTool = Tool.make("bot_tasks", {
   .annotate(Tool.Title, "List delegated bot work")
   .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromNonBotThreads);
+
+// That a stop takes all that came of the work along, and that nobody reports on it, follows
+// OpenClaw's `subagents` tool (MIT).
+const BotStopTool = Tool.make("bot_stop", {
+  description:
+    "Stop work for good: single jobs by `taskIds`, or with `botId` everything one bot is doing and has in line. What was handed on for it to other bots stops too, and nobody takes it up again. You may stop your own jobs, what you handed out, and every job of a bot you lead. Call it at once when the owner wants something stopped, and for work you handed out that has become pointless; what the owner gave another bot, only on the owner's word. Your present turn goes on.",
+  parameters: OrchestratorMcpBotStopInput,
+  success: OrchestratorMcpBotStopResult,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies,
+})
+  .annotate(Tool.Title, "Stop a bot's work")
+  .annotate(Tool.Destructive, true)
   .annotate(Tool.Idempotent, true)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromNonBotThreads);
 
@@ -215,6 +238,35 @@ const BotLearnTool = Tool.make("bot_learn", {
   .annotate(Tool.Idempotent, true)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromNonBotThreads);
 
+const BotRoutinesTool = Tool.make("bot_routines", {
+  description:
+    "List your routines and those of the bots you lead: instruction, times, next run. Also tells what time it is here.",
+  parameters: OrchestratorMcpBotRoutinesInput,
+  success: OrchestratorMcpBotRoutinesResult,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies,
+})
+  .annotate(Tool.Title, "List routines")
+  .annotate(Tool.Readonly, true)
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.Idempotent, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromNonBotThreads);
+
+const BotScheduleTool = Tool.make("bot_schedule", {
+  description:
+    "Set up, change, pause or remove a routine: an instruction that starts a turn of yours by itself, again and again or once at a later time. It counts at once, without a card or a button. Every run starts new work in your queue and ends with a message to the owner in this chat.",
+  parameters: OrchestratorMcpBotScheduleInput,
+  success: OrchestratorMcpBotScheduleResult,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies,
+})
+  .annotate(Tool.Title, "Set up a routine")
+  .annotate(Tool.Destructive, true)
+  .annotate(Tool.OpenWorld, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromNonBotThreads);
+
 const WorkflowStopTool = Tool.make("stego_workflow_stop", {
   description:
     "Stop a running Claude workflow in a thread. `subagentId`: coordinator from `stego_thread_read` 'activity'. Stops only the workflow, not the thread.",
@@ -243,6 +295,7 @@ const BackgroundWaitTool = Tool.make("stego_background_wait", {
   success: Schema.Struct({
     matched: Schema.Array(Schema.String),
     unmatched: Schema.Array(Schema.String),
+    note: Schema.optional(Schema.String),
   }),
   failure: OrchestratorMcpFailure,
   failureMode: "return",
@@ -473,8 +526,11 @@ export const OrchestratorToolkit = Toolkit.make(
   BotListTool,
   BotSendTool,
   BotTasksTool,
+  BotStopTool,
   BotCreateTool,
   BotLearnTool,
+  BotRoutinesTool,
+  BotScheduleTool,
   WorkflowStopTool,
   BackgroundWaitTool,
   ScheduleTaskTool,

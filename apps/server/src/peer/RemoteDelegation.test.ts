@@ -40,6 +40,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { McpSchema, McpServer } from "effect/ai";
 
 import * as ServerConfig from "../config.ts";
+import * as BotRoutineService from "../bots/BotRoutineService.ts";
 import * as BotService from "../bots/BotService.ts";
 import * as McpHttpServer from "../mcp/McpHttpServer.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
@@ -666,7 +667,13 @@ const boxToolkitLayer = (thread: BoxThread) => {
     McpHttpServer.layerProjectRegistration,
   ).pipe(
     Layer.provide(DocumentText.layer.pipe(Layer.provideMerge(NodeServices.layer))),
-    Layer.provide(Layer.mergeAll(NodeCrypto.layer, Layer.mock(BotService.BotService)({}))),
+    Layer.provide(
+      Layer.mergeAll(
+        NodeCrypto.layer,
+        Layer.mock(BotRoutineService.BotRoutineService)({}),
+        Layer.mock(BotService.BotService)({}),
+      ),
+    ),
     Layer.provide(layerBoxThreads),
     Layer.provide(layerBoxLaunches),
     Layer.provide(Layer.mock(RemoteDelegation.RemoteDelegation)({})),
@@ -854,7 +861,13 @@ const makeLaptop = (
           HandoffTestkit.layerUnused,
         ),
       ),
-      Layer.provide(Layer.mergeAll(NodeCrypto.layer, Layer.mock(BotService.BotService)({}))),
+      Layer.provide(
+        Layer.mergeAll(
+          NodeCrypto.layer,
+          Layer.mock(BotRoutineService.BotRoutineService)({}),
+          Layer.mock(BotService.BotService)({}),
+        ),
+      ),
       Layer.provideMerge(layerThreads),
       Layer.provide(
         Layer.mock(ProviderRegistry.ProviderRegistry)({ getProviders: Effect.succeed([]) }),

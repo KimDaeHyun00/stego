@@ -6427,8 +6427,12 @@
       }
     ]
   ],
+  "41d3ce72e843d722": "Zatrzymano pracę bota",
+  "b27779dd27c4d890": "Próbowano zatrzymać pracę bota",
   "99cadc030df0ce1d": "Zaproponowano coś do zapamiętania",
   "9e6c2bacd699433c": "Próbowano zaproponować coś do zapamiętania",
+  "bee5ffe174ab7980": "Zaktualizowano rutyny",
+  "248c5c584d28b549": "Próbowano zaktualizować rutyny",
   "e0cb838355331a39": [
     [
       "count",
@@ -11219,6 +11223,20 @@
       }
     ]
   ],
+  "3844b1a22bd59e90": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Zatrzymano pracę bota",
+        "declined": "Odrzucono zatrzymanie pracy bota",
+        "failed": "Nie udało się zatrzymać pracy bota",
+        "inProgress": "Zatrzymywanie pracy bota",
+        "other": "Zatrzymywanie pracy bota",
+        "stopped": "Przerwano zatrzymywanie pracy bota"
+      }
+    ]
+  ],
   "89f7c6d44575ab3f": [
     [
       "status",
@@ -11230,6 +11248,34 @@
         "inProgress": "Proponowanie czegoś do zapamiętania",
         "other": "Proponowanie czegoś do zapamiętania",
         "stopped": "Zatrzymano proponowanie czegoś do zapamiętania"
+      }
+    ]
+  ],
+  "209fe6519e409851": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Sprawdzono rutyny",
+        "declined": "Odrzucono sprawdzanie rutyn",
+        "failed": "Nie udało się sprawdzić rutyn",
+        "inProgress": "Sprawdzanie rutyn",
+        "other": "Sprawdzanie rutyn",
+        "stopped": "Zatrzymano sprawdzanie rutyn"
+      }
+    ]
+  ],
+  "f83d4e0e61741eff": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Zaktualizowano rutyny",
+        "declined": "Odrzucono aktualizowanie rutyn",
+        "failed": "Nie udało się zaktualizować rutyn",
+        "inProgress": "Aktualizowanie rutyn",
+        "other": "Aktualizowanie rutyn",
+        "stopped": "Zatrzymano aktualizowanie rutyn"
       }
     ]
   ],
@@ -11621,8 +11667,11 @@
   "97c920e64027b2bd": "Wyświetl listę botów w zespole",
   "9ba78d7069de708f": "Przekaż pracę botowi",
   "c06b8f2357dcddf1": "Sprawdź pracę botów",
+  "5569831f1ce0d3a5": "Zatrzymaj pracę bota",
   "501efd52e1ee6a93": "Zaproponuj nowe boty",
   "56717b15424a50e8": "Zaproponuj coś do zapamiętania",
+  "52665a38a69a2650": "Sprawdź rutyny",
+  "839544cd3e98f76a": "Zaktualizuj rutyny",
   "b77bd7bdd63ad5e9": "Uruchom Swarm",
   "5549d947fd0d0fac": "Dodaj wpis na tablicy Swarm",
   "2ae3aa2e2b0761c0": "Przeczytaj tablicę Swarm",

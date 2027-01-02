@@ -11,7 +11,6 @@ import { DEFAULT_CLIENT_SETTINGS } from "@stego-dev/contracts/settings";
 import type * as Context from "effect/Context";
 import * as Schema from "effect/Schema";
 import * as Effect from "effect/Effect";
-import * as Stream from "effect/Stream";
 import { expect, it, vi } from "vite-plus/test";
 import { cdp, page, userEvent } from "vite-plus/test/browser";
 
@@ -674,19 +673,21 @@ it("sends a provider's command as typed, and renames a Stego one typed under its
   );
 });
 
-it("shows and accepts a suggested prompt on touch-only iPad and collapsed phone composers", async () => {
+it("shows and accepts a suggested reply on touch-only iPad and collapsed phone composers", async () => {
   const viewport = { width: window.innerWidth, height: window.innerHeight };
   await using _viewport = {
     [Symbol.asyncDispose]: () => page.viewport(viewport.width, viewport.height),
   };
   const thread = threadWithHistory("thread-touch-suggestion", 1);
-  const runId = thread.runs[0]!.id;
   using _environment = installFakeEnvironment([thread], {
-    settings: { promptSuggestionsEnabled: true },
+    capabilities: { suggestedReplies: true },
   });
-  using _suggestion = answerRpc(ORCHESTRATION_V2_WS_METHODS.subscribePromptSuggestion, () =>
-    Stream.make({ runId, text: "Check the touch composer tests" }).pipe(
-      Stream.concat(Stream.never),
+  const asked = { threadId: thread.id, runId: thread.runs[0]!.id };
+  using _suggestion = answerRpc(WS_METHODS.suggestedReplyGet, (input: typeof asked) =>
+    Effect.succeed(
+      input.threadId === asked.threadId && input.runId === asked.runId
+        ? "Check the touch composer tests"
+        : null,
     ),
   );
   const realMatchMedia = window.matchMedia.bind(window);
@@ -725,7 +726,7 @@ it("shows and accepts a suggested prompt on touch-only iPad and collapsed phone 
     .element(page.getByRole("button", { name: "Expand composer" }))
     .toHaveTextContent("Check the touch composer tests");
   await page.getByRole("button", { name: "Expand composer" }).click();
-  await page.getByRole("button", { name: "Use suggested prompt" }).click();
+  await page.getByRole("button", { name: "Use suggested reply" }).click();
   const editor = page.getByTestId("composer-editor");
   await expect.element(editor).toHaveTextContent("Check the touch composer tests");
   await userEvent.click(editor);
@@ -735,7 +736,7 @@ it("shows and accepts a suggested prompt on touch-only iPad and collapsed phone 
   // At iPad width with no fine pointer, the expanded composer shows and accepts the suggestion.
   await page.viewport(820, 1180);
   await expect.element(page.getByText(/Check the touch composer tests/)).toBeVisible();
-  await page.getByRole("button", { name: "Use suggested prompt" }).click();
+  await page.getByRole("button", { name: "Use suggested reply" }).click();
   await expect.element(editor).toHaveTextContent("Check the touch composer tests");
 });
 

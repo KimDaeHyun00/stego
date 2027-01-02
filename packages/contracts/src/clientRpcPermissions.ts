@@ -95,6 +95,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.botsDelete]: AuthOrchestrationOperateScope,
   [WS_METHODS.botsTasksEnqueue]: AuthOrchestrationOperateScope,
   [WS_METHODS.botsTasksCancel]: AuthOrchestrationOperateScope,
+  [WS_METHODS.botsStop]: AuthOrchestrationOperateScope,
   [WS_METHODS.botsTasksApprove]: AuthOrchestrationOperateScope,
   [WS_METHODS.botsTasksReject]: AuthOrchestrationOperateScope,
   // Editing a bot's instructions shapes what it does next, as updating the bot does.

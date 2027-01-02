@@ -5,7 +5,6 @@ import {
   toolOutputImages,
 } from "@stego-dev/shared/toolOutput";
 import { makeProviderTextDeltaCoalescer } from "./ProviderTextDeltaCoalescer.ts";
-import { repeatsAttachmentPrompt } from "./promptSuggestion.ts";
 import { claudeTaskOutputRoot, tailClaudeTaskOutput } from "./ClaudeTaskOutputTail.ts";
 import {
   dynamicToolTitle,
@@ -149,7 +148,6 @@ import {
   type ResolvedMcpServer,
   type ThreadId,
   resolveIdleCompaction,
-  isDelegatedAppThread,
 } from "@stego-dev/contracts";
 
 import { FILE_HEADERS_ONLY, formatPatch, structuredPatch } from "diff";
@@ -1069,13 +1067,16 @@ export interface ClaudeAgentSdkSubagentLookupInput {
 
 const isClaudeAgentSdkQueryRunnerError = Schema.is(ClaudeAgentSdkQueryRunnerError);
 
-const isClaudeConversationNotFound = (cause: Cause.Cause<ClaudeAgentSdkQueryRunnerError>) => {
+const isCausedBy = (cause: Cause.Cause<ClaudeAgentSdkQueryRunnerError>, tag: string) => {
   const error = Cause.squash(cause);
-  return (
-    isClaudeAgentSdkQueryRunnerError(error) &&
-    Predicate.isTagged(error.cause, "ClaudeConversationNotFoundError")
-  );
+  return isClaudeAgentSdkQueryRunnerError(error) && Predicate.isTagged(error.cause, tag);
 };
+const isClaudeConversationNotFound = (cause: Cause.Cause<ClaudeAgentSdkQueryRunnerError>) =>
+  isCausedBy(cause, "ClaudeConversationNotFoundError");
+/** Claude Code never came up, which another try does not change as it would a lost connection. */
+const isClaudeStartFailure = (cause: Cause.Cause<ClaudeAgentSdkQueryRunnerError>) =>
+  isCausedBy(cause, "ClaudeCodeStartupExitError") ||
+  isCausedBy(cause, "ClaudeCodeRootRefusalError");
 const isClaudeMcpRegistrationTimeoutError = Schema.is(ClaudeMcpRegistrationTimeoutError);
 const isProviderAdapterRuntimeRequestResponseError = Schema.is(
   ProviderAdapter.ProviderAdapterRuntimeRequestResponseError,
@@ -2903,7 +2904,6 @@ export function makeClaudeQueryOptions(input: {
   readonly workspace?: ProviderAdapter.ProviderAdapterV2RuntimePolicy["workspace"];
   readonly attachmentsDir?: string;
   readonly settings?: ClaudeSettings;
-  readonly promptSuggestions?: boolean;
   readonly sdkSettings?: string | ClaudeSdkSettings;
   readonly environment?: NodeJS.ProcessEnv;
   readonly mcpServers?: ClaudeQueryOptions["mcpServers"];
@@ -3041,7 +3041,6 @@ export function makeClaudeQueryOptions(input: {
         ? "bypassPermissions"
         : (input.permissionMode ?? "default")),
     includePartialMessages: true,
-    promptSuggestions: input.promptSuggestions === true,
     ...(compiledSelection.effort === undefined
       ? {}
       : {
@@ -3229,6 +3228,7 @@ export const CLAUDE_READ_ONLY_T3_MCP_ALLOWED_TOOLS: ReadonlyArray<string> = [
   "mcp__stego__stego_theme_read",
   "mcp__stego__bot_list",
   "mcp__stego__bot_tasks",
+  "mcp__stego__bot_routines",
   "mcp__stego__html_preview",
   "mcp__stego__html_render",
   "mcp__stego__video_render",
@@ -7061,7 +7061,6 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
     }),
     openSession: Effect.fn("ClaudeAdapterV2.openSession")(
       function* (input: ProviderAdapter.ProviderAdapterV2OpenSessionInput) {
-        const promptSuggestionsEnabled = input.promptSuggestions ?? Effect.succeed(false);
         const sessionScope = yield* Effect.scope;
         const now = yield* DateTime.now;
         const session = providerSession({
@@ -11663,7 +11662,10 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                     failure: makeProviderFailure({
                       cause: cause === undefined ? undefined : Cause.squash(cause),
                       ...(cause === undefined ? {} : claudeProcessExitFailure(cause)),
-                      class: "transport_error",
+                      class:
+                        cause !== undefined && isClaudeStartFailure(cause)
+                          ? "provider_error"
+                          : "transport_error",
                     }),
                   }),
             });
@@ -12446,28 +12448,6 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           }
 
           const message = input.message;
-          if (message.type === "prompt_suggestion") {
-            // Arrives after `result`; offer it only while the completed turn is still the latest.
-            // A continuation can settle from buffered frames first, so its suggestion may be a user turn's.
-            const settled = settledTurnByNativeThread.get(liveQuery.nativeThreadId);
-            const text = message.suggestion.trim();
-            if (
-              settled !== undefined &&
-              !isClaudeProviderContinuationTurn(settled.input) &&
-              text.length > 0 &&
-              !repeatsAttachmentPrompt(settled.input, text) &&
-              (yield* Ref.get(activeTurn)) === null
-            ) {
-              yield* emitProviderEvent({
-                type: "prompt_suggestion.updated",
-                driver: CLAUDE_PROVIDER,
-                threadId: settled.input.threadId,
-                runId: settled.input.runId,
-                text,
-              });
-            }
-            return;
-          }
           // Track before routing: idle-wake Monitors report tasks before replaying their tool calls.
           yield* trackClaudeMonitorCalls(message);
           yield* trackClaudeScheduledWakeup(liveQuery.nativeThreadId, message);
@@ -15345,9 +15325,6 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               : { workspace: turnInput.runtimePolicy.workspace }),
             attachmentsDir,
             settings: adapterOptions.settings,
-            // Delegated threads have no one typing, so they never ask for suggestions.
-            promptSuggestions:
-              !isDelegatedAppThread(turnInput.appThread) && (yield* promptSuggestionsEnabled),
             ...(sdkSettings === undefined ? {} : { sdkSettings }),
             environment: claudeQueryEnvironment(
               adapterOptions.environment,

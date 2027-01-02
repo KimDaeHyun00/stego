@@ -97,7 +97,9 @@ export type T3McpToolSummaryAction =
   | "send-to-user"
   | "bots"
   | "bot-send"
+  | "bot-stop"
   | "bot-learn"
+  | "bot-routine"
   | "swarm"
   | "swarm-post";
 
@@ -503,8 +505,11 @@ const T3_MCP_TOOLS: Readonly<Record<string, T3McpToolDefinition>> = {
   bot_list: tool(["List", "Listing", "Listed", "the team's bots"], "bots"),
   bot_send: tool(["Hand", "Handing", "Handed", "work to a bot"], "bot-send"),
   bot_tasks: tool(["Check", "Checking", "Checked", "the bots' work"], "bots"),
+  bot_stop: tool(["Stop", "Stopping", "Stopped", "a bot's work"], "bot-stop"),
   bot_create: tool(["Propose", "Proposing", "Proposed", "new bots"], "bots"),
   bot_learn: tool(["Suggest", "Suggesting", "Suggested", "something to keep"], "bot-learn"),
+  bot_routines: tool(["Check", "Checking", "Checked", "the routines"], "bots"),
+  bot_schedule: tool(["Update", "Updating", "Updated", "the routines"], "bot-routine"),
   swarm_start: tool(["Start", "Starting", "Started", "a swarm"], "swarm"),
   swarm_post: tool(["Post", "Posting", "Posted", "on the swarm's board"], "swarm-post"),
   swarm_read: tool(["Read", "Reading", "Read", "the swarm's board"], "swarm"),

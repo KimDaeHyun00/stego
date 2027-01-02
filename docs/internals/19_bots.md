@@ -28,12 +28,71 @@ accepts and whom a bot sees in its roster, so an agent is never told of a bot it
 - The assigner hears the result once: from the last turn of the assignment, when nothing it handed on is
   outstanding. A turn that ends with `needs_input` is reported at once, so a question climbs level by
   level until somebody can answer it.
+- A failed result brings its reason, what the turn was about and what the bot had said so far
+  (`renderReportPrompt`). `failedWorkInstructions` in `botPreamble` asks the assigner to find the cause, to
+  hand the work on in a way that avoids it, and to report up only when it cannot. The master does not dig
+  into a project for that, because its owner has to be able to reach it.
 - A proposal for new bots does not climb. Its owner already sees it as a card, and the assignment counts
   as outstanding until the card is answered. Making that one bot by hand answers it too. A "yes" in words
   answers it through `approve`, and then no turn is queued if the owner said it in the conversation that
   asked, because that turn goes on by itself.
 - An archived bot finishes the turn it is in and starts no other. What waits in its queue is not
   outstanding, so archiving a bot can be what lets a result climb.
+- A result without a receipt still brings the bot's last words (`reply_excerpt`). Captains often leave
+  the receipt out, and then those words are all there is.
+- Bots pass work on as often as it takes, because nobody is there to let them go on past a limit.
+  `bot_send` refuses only what leads nowhere: work handed back up its own chain past the bot that gave
+  it, and a request whose last 20 hand-offs in a row failed, were stopped or were only words (`didWork`
+  in `BotService`).
+
+## One job, one turn
+
+A captain with a dozen bots gets reports faster than it can read them one by one, and each of them has
+gone stale by the time its turn comes, while new work stands behind all of them.
+
+- `joinNews` in `BotDispatcher` lets the first waiting message about a job take the others about the same
+  job along (`jobOf` in [`botWork.ts`](../../packages/shared/src/botWork.ts)): reports, word from the
+  middle, and additions. They end as `done` with `joined_task_id`, have no turn of their own, and count
+  nowhere as one. Every query for the last turn of a job has to leave them out.
+- The master also takes along every report on work that was stopped, whichever request it was for. Its
+  owner often stops many jobs at once and would hear of each in a turn of its own. A captain does not,
+  because each of its assignments owes the bot above a report.
+- Only the first start of a turn takes others along. What a turn was told is stored by its message id
+  and the first write wins, so nothing that joins a later try would be read.
+- Clients get them apart from the tasks (`setJoinedApart` in the client runtime), because every list of
+  turns would be wrong with them. The chat shows them above the one answer.
+- What the owner says in chat starts ahead of everything else in the line of its bot. So turns run out of
+  the order of their `ordinal`, and screens sort by `turnAt`.
+
+## Words for work at hand
+
+Bots that could only assign work tried other tools on each other's threads, and were refused.
+
+- `bot_send` with a `taskId` adds to a job that is not over (`addToTask`). An assignment nobody has read
+  takes the words in. A turn that runs gets them as a steer (`joinRunning`), and a provider that cannot
+  take one starts over with them inside the same run. Anything else is a later turn of that job, with both
+  `delegatedByTaskId` and `continuesTaskId` set. It is no part of its own, so nobody waits for it.
+- A steer can come as the turn ends. The orchestrator then gives it a run of its own, and `followLate`
+  makes that run the turn of the addition. Without this, nobody would see what came of it.
+- `bot_send` to the bot that gave the work is word from the middle of it (`tellGiver`): a report with
+  `interim`, which is left out wherever a query asks whether the work has been reported. The result still
+  climbs at the end.
+
+## Stopping work
+
+- `bots.stop` and the tool `bot_stop` both go through `stopWork`. It writes `stop_json` on all that is left
+  of the named work, also at other bots, in one transaction, so that nothing starts because something else
+  left the line. `endStopped` ends what carries it at every wake and at every slice of a wait, so a stop
+  outlives a restart. What stopped work still hands on is stopped from its first moment.
+- Stop on a turn names the whole job at that bot (`stopsFrom`), or the work would go on with the next
+  report. On the master the button names only the turn, so that its owner can end a check of a report
+  without the captains. It says how many other bots it reaches, by the same code.
+- Nobody reports on work that was stopped together with the work it was part of. Whoever waits for a part
+  that was stopped alone hears who did it and why, and not to hand it out again.
+- A message that says only "stop" (`stopWord`, in the languages of the app) counts before the bot reads it.
+  The job at hand ends with its parts, at the master too, and with "all" in it every job the bot has. The
+  bot reads the word next, with what has stopped and what bots below it still do for others (`haltedBy`),
+  and only says so. Asked to work that out by itself, a small model stopped other jobs as well.
 
 ## A task lasts as long as its helpers
 
@@ -47,17 +106,72 @@ the task's own turn, which it gets when that turn never began or was rolled back
   so `terminalArtifactForRun` ends the task as cancelled when the thread has a `run_interrupt_request`
   from after the turn began. It looks at the whole thread because Stop marks the newest turn, which can
   be a wake that never began.
+- No other work of a bot starts before its turn has ended, so an AI that ignores Stop would hold the bot up
+  for good. A code chat leaves **Force stop** to its reader. For a bot,
+  [`watchBotStops`](../../apps/server/src/bots/botStops.ts) calls `forceStopThread` once ten seconds have
+  passed without an answer, on every stopped thread by itself: helpers get a Stop of their own after their
+  parent's. The chat says "Stopping…" by the same record (`stoppedAtMs`), for `STOPPING_MAX_MS` at most.
 - At a usage limit the bot's own thread moves within its task. The sweep of `UsageLimitRecoveryWorker`
-  leaves it alone, so `waitForTerminalRun` calls `UsageLimitRecovery.moveOn` and then waits for the run
-  that carries `usageLimitContinuationOfRunId`. With no account that has room the task ends as failed,
-  once no helper is at work: their results queue behind that turn and cannot start it again. Until then
-  every slice asks again, however long ago the turn stopped.
+  leaves it alone, so `waitForTerminalRun` calls `UsageLimitRecovery.continuation`. With every account
+  full that waits: for room on another one, for the reset, or for an hour where none was named. It gives
+  up only when the thread cannot go on by itself, such as with the fallback switched off, and then the
+  task ends as failed once no helper is at work.
+- Nobody watches a bot's queue. Its message can be held there by a restart or a turn that failed, so each
+  slice of `waitForTerminalRun` starts it once the thread is idle. Stop cancels it instead of holding it
+  (`holdStoppedThread`), because its task is over by then. Servers before v0.20.0 held it, so the slice
+  cancels what somebody had stopped since it was asked for.
 - A helper's thread carries the `botId` of the bot that started it, but moves in the sweep like any other
   delegate. A helper that goes on hours later wakes the bot outside any task, and what the bot answers
   then does not show in its chat.
 - A run that a finished helper wakes belongs to the task of the run that asked for the help: `taskRuns`
   follows `delegatedCompletion.parentRunId` of the message that started it, so pass it the messages of
   the same projection.
+
+## Work that cannot start or breaks off
+
+A live task with a `failureDetail` waits and goes on by itself. Every screen and `bot_tasks` read it that
+way, so write one to a live task only for that.
+
+- `whyNotStarted` in `BotDispatcher` tells refused starts apart. One that can pass puts the task back in
+  line: for as long as it takes when every account of its pool is used up, otherwise for three minutes. A
+  standing refusal fails the task at once. `started_at` is null on a failed task that never began.
+- The task sends the same command again, so `Orchestrator` records no rejected receipt when the pool
+  refuses. With one, that message could never be sent.
+- `tryAgain` repeats a turn cut off from outside (`isPassingFailure`, such as a lost connection) with the
+  same rules and `CONTINUE_PROMPT`: after one minute, then after as long as the trouble has lasted, at most
+  an hour. A bot that waits for the work hears of it after an hour, because it may know another way. Where
+  only the owner waits, it goes on for a day. A turn that got something done after a quarter of an hour
+  starts that count anew. One that only hung for so long does not.
+- A review follows the same rules, with the model of its own setting. `settleOwed` runs after every start
+  that failed and every turn that ended, verdicts before reports. Work left in `reviewing`, or closed there
+  without a report, stands until some other bot happens to wake. A review that somebody stopped closes its
+  work unverified. Sent back, the work would start again right after the Stop.
+- Stop ends the wait. A new message, or another model picked for the bot, ends the pause. A provider's own
+  command is not sent twice.
+- A broken try is no ending, so `ThreadNotificationCoordinator` is quiet about failed and limited turns of
+  a bot's thread. `botNotifications` tells the owner once per account without room, and once about failed
+  work that no bot above hears of.
+
+## Work a bot sets aside
+
+A bot does one task at a time, so a turn that sleeps until a usage limit resets holds up everything behind
+it. Its receipt can name a time instead (`continueAt`): at least five minutes after the turn's end, at most
+a day, and never beside a question. With a later time the work ends as `failed`, so whoever waits for it
+hears that it is not done. `stego_background_wait` answers a bot with the same rule, which also reaches
+conversations that began without it.
+
+- `setTaskAside` puts the task back in line with that receipt in `outcome_detail_json` and the code
+  `waits_until` in its `failureDetail`. A queued task with a receipt is therefore one that has begun
+  (`isSetAside` in the web app). It keeps its thread and its `started_at`.
+- `claimNextQueuedTask` passes over it until its time, so later work goes first. `waitForDue` sets the wake
+  whenever the bot has nothing else to start, also after a restart.
+- It goes on with a message id of its own (`:at:<time>`), the words `GO_ON`, and what it wrote when it
+  stopped. A plan gate does not ask again.
+- Nobody gets a report before the work is whole. Later turns of the same assignment can run meanwhile, so
+  `reconcileReports` goes by when turns ran and not by `ordinal`, and waits for every open one.
+  `turnOrder` is that rule for the bots' own task list and for the work record.
+- An archived bot goes on with nothing. What it had set aside ends as `failed` with what it has, and is
+  reported.
 
 ## The master has one thread
 
@@ -77,6 +191,12 @@ before it reads there.
 What the owner allows for the session outlives an idle provider process. It ends with a change of the
 permission mode or a server restart.
 
+With one thread, a check of a report would keep the owner waiting. `answerOwnerFirst` breaks off whatever
+the master is on that its owner did not ask for themselves, as soon as they write. The turn goes back in
+line like work set aside, with `OWNER_FIRST` for a receipt, and goes on right after the answer. It is no
+steer, because what a turn hands on belongs to what that turn is about, and a new request would end up
+under an old one.
+
 ## A provider's own command
 
 A bot turn normally gets the operating input that
@@ -89,11 +209,12 @@ that the bot's provider runs, `BotDispatcher` stores nothing, so the bare text g
   files. Codex reads no commands itself: Stego carries out `/goal` and `/compact` for it, and only
   without files, so nothing else counts there. `/logout` never counts, because in a thread it takes the
   right to manage providers, which the bot methods do not ask for.
-- Only the owner's own words qualify, and a routine's instruction counts as such. A planning turn, a
-  review or its revision, an answer to a question, work another bot assigned, and a result that climbs
-  back are always wrapped, so a provider that reads commands only at the start of a prompt runs none of
-  them. Antigravity looks for commands in the whole prompt, so the dispatcher also breaks up a `/logout`
-  that opens a wrapped message; any other command in wrapped text can still start there.
+- Only the owner's own words qualify, and so does the instruction of a [routine](#routines) the owner
+  wrote. A planning turn, a review or its revision, an answer to a question, a routine a bot wrote, work
+  another bot assigned, and a result that climbs back are always wrapped, so a provider that reads
+  commands only at the start of a prompt runs none of them. Antigravity looks for commands in the whole
+  prompt, so the dispatcher also breaks up a `/logout` that opens a wrapped message; any other command in
+  wrapped text can still start there.
 - A turn under the plan gate has to return a plan, which a native command never does, so the composer
   sends such a command as chat.
 - The same module decides whose a name is. Everything Stego adds starts with `/stg` and any other name is
@@ -123,10 +244,9 @@ never sees it. Teammates cannot call it, which is what keeps the depth at three.
   proposals open.
 - A typed "yes" applies the stored proposal by its id (`approve`), never a text the agent writes again.
   The server accepts it only for the bot's own proposal and in a turn that was queued after the card, and
-  refuses it in a report, a review and a turn that another bot assigned. It cannot check that the owner's
-  words were a yes, and it cannot tell a routine's turn from one the owner wrote. What the owner changed
-  on the card exists only there until they approve there, so the card says so as soon as something is
-  changed.
+  refuses it in a report, a review, the run of a routine and a turn that another bot assigned. It cannot
+  check that the owner's words were a yes. What the owner changed on the card exists only there until they
+  approve there, so the card says so as soon as something is changed.
 - How to choose an AI and how to write a SOUL.md stands in the descriptions of the fields `target` and
   `soul`, where the agent reads it while it fills them in. A description on a schema that trims its text
   never reaches an agent, so these fields put it on the text before the trimming (`describedText`), and
@@ -171,7 +291,8 @@ them only through `bot_learn`.
 - `bot_learn` makes a card, whatever the agent says. The one exception is a memory note with `ownerAsked`
   whose every line stands in the message its owner wrote for this turn: it is saved at once and goes by
   its own words. A quote beside the note would prove nothing, because a page can fool a bot into giving
-  one. Assignments, reports and work started from a suggestion are not the owner's words.
+  one. Assignments, reports, the runs of routines and work started from a suggestion are not the owner's
+  words.
 - Neither saving a change nor taking it back queues a turn: the next preamble carries the new text. The
   row keeps the text that went and the text that came, so undo makes the same change backwards and
   refuses when the file has moved on.
@@ -195,6 +316,37 @@ in the sidebar. The number on the inbox does count it.
   which asks first, does.
 - Clients show Skills and What it learned only with the `botLearning` capability. Without it, the pages
   for `SOUL.md` and `MEMORY.md` say that the bot can edit them itself, because on such a server it does.
+
+## Routines
+
+A routine is an instruction to one bot and the times it comes back, a row of `bot_routines`. The owner
+sets one up in the bot's settings, and a bot with `bot_schedule`. When its time comes,
+[`BotRoutineService`](../../apps/server/src/bots/BotRoutineService.ts) queues the instruction as a task of
+that bot.
+
+- `bot_schedule` counts at once. There is no card to approve, because the owner has just asked for it in
+  words, and a card would send them to a button for what the bot can do. The way back is the switch in
+  the chat, or a word to the bot.
+- A bot sets up routines for itself and for the bots it leads (`botLeads`), which is narrower than whom it
+  reaches. A run answers the owner in the chat of the bot that runs it. Before the words of one bot become
+  the work of another, `requireNoWiderAccess` compares their MCP servers, as for `bot_send`.
+- Every run is a whole turn on the owner's account. So `bot_schedule` stops at `MAX_BOT_ROUTINES` for one
+  bot and at five minutes between two runs. The run of a routine can change or remove routines but never
+  adds one, or one request could multiply by itself. None of this limits what the owner sets up by hand.
+- `written_by_bot` says whose words the instruction is, and changes only together with the text: an owner
+  who moves the time of a routine has not written it. What a bot wrote must never come back as the word of
+  the owner. So "Try again" under a failed run starts the routine again instead of sending its text, and
+  is gone once the routine is. A run whose text is no longer that of its routine, because it was rewritten
+  or removed while the run waited, counts as nobody's words.
+- `changed_in_task_id` is the turn in which a bot last set a routine up or changed it. The chat shows the
+  routine under that turn and nowhere else
+  ([`BotChatRoutines`](../../apps/web/src/components/bots/BotChatRoutines.tsx)), so it has one card, and
+  the card always says how things stand now.
+- A run carries the id of its routine in its own task id, and `routineOfTask` reads it from there.
+- `schedule_task` does not bind to a bot's own chat. A scheduled run has no task there, so the chat would
+  not show what came of it.
+- Both tools say times in words, with the weekday and the time zone, and `bot_routines` says what time it
+  is. A model that works out a weekday by itself often gets it wrong.
 
 ## Moving bots
 
@@ -272,7 +424,7 @@ The chat says what a person would say, and the work itself keeps every detail.
   waits for the task to end. `DelegatedTaskQuestionReactor` therefore tells a bot to ask with its
   question tool, whose card does show.
 - The live phase `waiting` without a step means that the owner is needed. With a step it means that the
-  bot waits for its helpers.
+  bot waits for something else: a helper, its turn in the thread, or what runs in the background.
 - A helper's thread carries the `botId` of its bot, but `ThreadRouteView` opens it on its own page and
   not at the bot. The page shows a bar instead of a composer, because `ThreadMessageIntake` refuses
   messages to every thread with a `botId`; a question of the helper brings the composer back for the

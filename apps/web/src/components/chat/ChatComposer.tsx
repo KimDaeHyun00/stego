@@ -286,7 +286,7 @@ import { observeResize } from "~/lib/observeResize";
 const isEnvironmentRequestInvalidError = Schema.is(EnvironmentRequestInvalidError);
 import { toastManager } from "../ui/toast";
 import { m as resolveMessage } from "../../i18n/messages";
-import { ArrowRightIcon, BuildingIcon, ReplyIcon } from "lucide-react";
+import { BuildingIcon, ReplyIcon } from "lucide-react";
 import { useNavigate } from "@tanstack/react-router";
 import { assistantCitationLabel } from "@stego-dev/shared/assistantCitations";
 import { assistantCitationNavigation } from "../../lib/assistantCitationNavigation";
@@ -308,10 +308,10 @@ import {
   resolveComposerDispatchMode,
   type ComposerDispatchMode,
 } from "@stego-dev/client-runtime/state/composer-dispatch";
+import { announcedRun } from "@stego-dev/client-runtime/state/thread-activity-announcement";
 import { parseCodexFeedbackCommand } from "@stego-dev/client-runtime/state/threads";
 import { resolveProviderSkillsForCwd } from "@stego-dev/client-runtime/providerSkills";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
-import { Kbd } from "../ui/kbd";
 import { useSoftwareKeyboardOpen } from "../../hooks/useSoftwareKeyboardOpen";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { usePanelAnimationSettings } from "../../panelAnimations";
@@ -348,7 +348,8 @@ import {
 import { HELD_COMPOSER_SEND_BANNER_ID } from "./ComposerHeldSendBanner";
 import { ComposerControlsBar } from "./ComposerControlsBar";
 import { composerCommandKeyHandler } from "./composerCommandKey";
-import { promptSuggestionToAccept, usePromptSuggestion } from "./usePromptSuggestion";
+import { SuggestedReplyHint } from "./SuggestedReplyHint";
+import { suggestedReplyToAccept, useSuggestedReply } from "./useSuggestedReply";
 import { useFreshSessionArmed } from "./freshSessionArms";
 
 function consumePasteAsTextShortcut(deadline: { current: number }): boolean {
@@ -2889,27 +2890,30 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   };
   const expandMobileComposerStable = useStableCallback(expandMobileComposer);
 
-  // Escape dismisses the suggestion so Tab moves focus again.
-  const { suggestion: promptSuggestion, dismiss: dismissPromptSuggestion } = usePromptSuggestion(
-    environmentId,
-    activeThread,
-    activeThreadRuns,
-  );
-  // After /stgclear the next message starts a fresh session that cannot see what the suggestion refers to.
+  // After /stgclear the next message starts a fresh session that cannot see what a reply refers to.
   const freshSessionArmed = useFreshSessionArmed(scopedThreadKey(routeThreadRef));
+  const lastRun = announcedRun(activeThread?.latestRun ?? null, activeThreadRuns);
   // Offered only where the default placeholder would show, so it never hides a pending question.
-  const offeredPromptSuggestion =
+  const showsSuggestedReply =
+    prompt === "" &&
     phase !== "running" &&
     !isSendBusy &&
     !freshSessionArmed &&
     !speechInput.freezesEditor &&
     composerContextRecords.size === 0 &&
+    holdsNoAttachedContext &&
+    replyTo === null &&
+    !isEditingQueuedMessage &&
     !isComposerApprovalState &&
     !activePendingProgress &&
     !projectSelectionRequired &&
-    !showProviderUnavailable
-      ? promptSuggestion
-      : null;
+    !showProviderUnavailable;
+  const { suggestion: offeredReply, dismiss: dismissSuggestedReply } = useSuggestedReply(
+    environmentId,
+    showsSuggestedReply && activeThread !== undefined && lastRun?.status === "completed"
+      ? { threadId: activeThread.id, runId: lastRun.runId }
+      : null,
+  );
 
   const canRecallPromptHistory = useStableCallback(
     (targetKey: string, edge: "start" | "end") =>
@@ -2974,8 +2978,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
             !event.shiftKey &&
             !event.altKey,
         }),
-      promptSuggestion: offeredPromptSuggestion,
-      dismissPromptSuggestion,
+      suggestedReply: offeredReply,
+      dismissSuggestedReply,
     })(key, event, isTaskItem);
   };
 
@@ -4366,7 +4370,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         if (isInsideRestingComposerControlScope(event.target)) return;
         composerMentionDragHandlers.onDrop(event);
       }}
-      className="mx-auto w-full min-w-0 max-w-(--chat-content-max-width)"
+      className="w-full min-w-0"
       data-chat-composer-form="true"
       {...threadContextDropTargetProps()}
     >
@@ -4466,8 +4470,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                 !isDragOverComposer &&
                 !providerInputSubmissionError &&
                 !composerSubmissionError &&
-                speechInput.state.phase === "idle" &&
-                !offeredPromptSuggestion) ||
+                speechInput.state.phase === "idle") ||
               undefined
             }
             data-chat-composer-mobile-collapsed={isComposerCollapsedMobile ? "true" : "false"}
@@ -4501,8 +4504,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     />
                   ) : showProviderUnavailable ? (
                     gt`Enable a provider in Settings`
-                  ) : prompt.length === 0 && offeredPromptSuggestion !== null ? (
-                    offeredPromptSuggestion
+                  ) : offeredReply !== null ? (
+                    <span dir="auto" className="block truncate text-start">
+                      {offeredReply}
+                    </span>
                   ) : (
                     m(DEFAULT_COMPOSER_PLACEHOLDER)
                   )}
@@ -4677,35 +4682,20 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                             ? gt`Choose a project above to start a thread`
                             : showProviderUnavailable
                               ? gt`Enable a provider in Settings to send a message`
-                              : (offeredPromptSuggestion ?? m(DEFAULT_COMPOSER_PLACEHOLDER))
+                              : (offeredReply ?? m(DEFAULT_COMPOSER_PLACEHOLDER))
                     }
                     placeholderSuffix={
-                      offeredPromptSuggestion !== null ? (
-                        // The placeholder ignores pointer events so clicks reach the editor; only this hint opts back in.
-                        <button
-                          type="button"
-                          tabIndex={-1}
-                          aria-label={gt`Use suggested prompt`}
-                          className="pointer-events-auto relative ml-2 inline-flex cursor-pointer rounded align-[1px] pointer-coarse:after:absolute pointer-coarse:after:left-1/2 pointer-coarse:after:top-1/2 pointer-coarse:after:size-full pointer-coarse:after:min-h-11 pointer-coarse:after:min-w-11 pointer-coarse:after:-translate-x-1/2 pointer-coarse:after:-translate-y-1/2 [&:hover_kbd]:text-foreground"
-                          onPointerDown={(event) => event.preventDefault()}
-                          onClick={() => {
-                            const accepted = promptSuggestionToAccept(
-                              offeredPromptSuggestion,
+                      offeredReply !== null ? (
+                        <SuggestedReplyHint
+                          focusEditor={() => composerEditorRef.current?.focusAtEnd()}
+                          onAccept={() => {
+                            const accepted = suggestedReplyToAccept(
+                              offeredReply,
                               promptRef.current,
                             );
                             if (accepted !== null) applyPromptReplacementStable(0, 0, accepted);
                           }}
-                        >
-                          <span className="pointer-coarse:hidden">
-                            <Kbd variant="outline">⇥ Tab</Kbd>
-                          </span>
-                          <span
-                            aria-hidden="true"
-                            className="hidden h-5 items-center justify-center rounded-full border border-foreground/15 px-1.5 text-muted-foreground pointer-coarse:inline-flex"
-                          >
-                            <ArrowRightIcon className="size-3.5" />
-                          </span>
-                        </button>
+                        />
                       ) : undefined
                     }
                     disabled={

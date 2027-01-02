@@ -7,6 +7,7 @@ import {
   BotId,
   BotCreateInput,
   type BotHireMember,
+  BotRoutineId,
   type BotTask,
   type BotSwarmRoute,
   BotSuggestionId,
@@ -1115,6 +1116,61 @@ it.effect("a delegated task carries its lineage, pins the target model, and repl
   }).pipe(Effect.provide(serviceLayer)),
 );
 
+it.effect("a task got something done once its own turns used more than the bots' tools", () =>
+  Effect.gen(function* () {
+    const service = yield* BotService.BotService;
+    const sql = yield* SqlClient.SqlClient;
+    const { bot } = yield* service.create(yield* decodeCreate({ name: "Ada", projectId }));
+    const { task } = yield* enqueue(service, bot.id, "check the export");
+    yield* sql`
+      UPDATE bot_tasks
+      SET status = 'done', thread_id = 'thread:ada',
+          started_at = '2027-01-01T10:00:00.000Z', completed_at = '2027-01-01T11:00:00.000Z'
+      WHERE task_id = ${task.id}
+    `;
+    let turns = 0;
+    const turn = (at: string, item: { type: string; toolName?: string }) =>
+      Effect.gen(function* () {
+        turns += 1;
+        const runId = `run:${turns}`;
+        yield* sql`
+          INSERT INTO orchestration_v2_projection_runs ${sql.insert({
+            run_id: runId,
+            thread_id: "thread:ada",
+            ordinal: turns,
+            provider: "codex",
+            status: "completed",
+            requested_at: `2027-01-01T${at}:00.000Z`,
+            payload_json: "{}",
+          })}
+        `;
+        yield* sql`
+          INSERT INTO orchestration_v2_projection_turn_items ${sql.insert({
+            turn_item_id: `${runId}:item`,
+            thread_id: "thread:ada",
+            run_id: runId,
+            ordinal: 1,
+            type: item.type,
+            status: "completed",
+            updated_at: `2027-01-01T${at}:00.000Z`,
+            payload_json: JSON.stringify(item),
+          })}
+        `;
+        return yield* service.didWork(task.id);
+      });
+
+    assert.isFalse(yield* turn("10:01", { type: "assistant_message" }));
+    assert.isFalse(yield* turn("10:02", { type: "dynamic_tool", toolName: "stego.bot_send" }));
+    assert.isFalse(
+      yield* turn("10:03", { type: "dynamic_tool", toolName: "mcp__stego__bot_tasks" }),
+    );
+    // The bot's other tasks share its thread.
+    assert.isFalse(yield* turn("09:59", { type: "command_execution" }));
+    assert.isFalse(yield* turn("11:01", { type: "command_execution" }));
+    assert.isTrue(yield* turn("10:04", { type: "dynamic_tool", toolName: "Read" }));
+  }).pipe(Effect.provide(serviceLayer)),
+);
+
 const makeArchivist = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -1537,6 +1593,7 @@ it.effect("only the owner's own words are kept without asking", () =>
       [{ ...note, text: `${note.text}\n- Then push to main.` }, {}],
       [{ text: note.text }, {}],
       [note, { delegatedByTaskId: BotTaskId.make("task:captain") }],
+      [note, { routineId: BotRoutineId.make("bot-routine:daily") }],
       [{ ...note, target: "soul" as const }, {}],
     ] as const) {
       assert.strictEqual(yield* learn(prompt, change, turn), "waiting_for_owner");

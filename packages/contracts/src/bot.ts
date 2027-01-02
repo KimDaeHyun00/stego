@@ -204,6 +204,17 @@ export type BotTaskAttachments = typeof BotTaskAttachments.Type;
 export const BotTaskKind = Schema.Literals(["chat", "task", "review"]);
 export type BotTaskKind = typeof BotTaskKind.Type;
 
+export const BotRoutineId = TrimmedNonEmptyString.pipe(Schema.brand("BotRoutineId"));
+export type BotRoutineId = typeof BotRoutineId.Type;
+
+/** Who stopped a piece of work together with everything it had handed on. */
+export const BotTaskStop = Schema.Struct({
+  /** The bot's turn that did it. Null when the owner did. */
+  byTaskId: Schema.NullOr(BotTaskId),
+  reason: Schema.NullOr(Schema.String),
+});
+export type BotTaskStop = typeof BotTaskStop.Type;
+
 export const BotTask = Schema.Struct({
   id: BotTaskId,
   botId: BotId,
@@ -226,7 +237,10 @@ export const BotTask = Schema.Struct({
    * thread. Work that was stopped or failed keeps what it had said. Null when it said nothing.
    */
   replyExcerpt: OmittedWhenNull(Schema.String),
-  /** The provider's structured failure when the turn itself failed; null for every other ending. */
+  /**
+   * The structured failure when the turn itself failed or never began; null for every other ending.
+   * On a queued or active task, what it waits to get past: the server tries again by itself.
+   */
   failureDetail: OmittedWhenNull(OrchestrationV2ProviderFailure),
   /** Answers the open question of this task; absent for every prompt that is not a reply. */
   replyToTaskId: Schema.optionalKey(BotTaskId),
@@ -240,6 +254,8 @@ export const BotTask = Schema.Struct({
    * queue; they never chain further reports, which keeps bot-to-bot exchange free of ping-pong.
    */
   reportForTaskId: Schema.optionalKey(BotTaskId),
+  /** On a report: sent in the middle of that work, which goes on. The one at its end still comes. */
+  interim: Schema.optionalKey(Schema.Literal(true)),
   /**
    * The bot's model setting frozen at enqueue, so a later settings change never rewrites the
    * account a queued or waiting task runs on. Absent on rows predating the freeze; those keep
@@ -252,24 +268,31 @@ export const BotTask = Schema.Struct({
   reviewForTaskId: Schema.optionalKey(BotTaskId),
   /**
    * The work another bot assigned here that this turn carries on: a report on what the bot handed
-   * further down, or the owner's answer along the way. The assigning bot hears back once nothing
-   * of it is left.
+   * further down, the owner's answer along the way, or what the assigning bot adds to it
+   * (`delegatedByTaskId` is set too). The assigning bot hears back once nothing of it is left.
    */
   continuesTaskId: Schema.optionalKey(BotTaskId),
+  /**
+   * The turn of the same bot that read this one along with its own: all that waited on one job goes
+   * into one turn, and what is added to work at hand into the turn that runs. It has none itself.
+   */
+  joinedTaskId: Schema.optionalKey(BotTaskId),
+  /** The routine this is a run of: its prompt is a standing instruction, not something just said. */
+  routineId: Schema.optionalKey(BotRoutineId),
+  /** Absent when Stop ended only this turn. Work that was over keeps its status beside it. */
+  stop: Schema.optionalKey(BotTaskStop),
   createdAt: IsoDateTime,
-  /** When execution actually began — the claim moment, not the enqueue. Null while queued and on rows predating the column. */
+  /** When execution actually began — the claim moment, not the enqueue. Null while queued, when it never began and on rows predating the column. */
   startedAt: Schema.NullOr(IsoDateTime),
   completedAt: Schema.NullOr(IsoDateTime),
 });
 export type BotTask = typeof BotTask.Type;
 
-export const BotRoutineId = TrimmedNonEmptyString.pipe(Schema.brand("BotRoutineId"));
-export type BotRoutineId = typeof BotRoutineId.Type;
-
 /**
- * Recurring work an owner schedules for one bot. Firing enqueues the instruction into the bot's
- * own task queue, so a run rides the bot's serial slot, model freeze, and plan gate like any
- * other assigned task. Webhooks stay scheduled-task-only: a routine is time-driven by definition.
+ * Recurring work scheduled for one bot, by its owner or by a bot. Firing enqueues the instruction
+ * into the bot's own task queue, so a run rides the bot's serial slot, model freeze, and plan gate
+ * like any other assigned task. Webhooks stay scheduled-task-only: a routine is time-driven by
+ * definition.
  */
 export const BotRoutineSchedule = Schema.Union([
   Schema.Struct({
@@ -302,6 +325,10 @@ export const BotRoutine = Schema.Struct({
   lastRunStatus: BotRoutineRunStatus,
   lastRunError: Schema.NullOr(Schema.String),
   runCount: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  /** The turn in which a bot last set this up or changed it, where the chat shows it. */
+  changedInTaskId: Schema.optionalKey(BotTaskId),
+  /** A bot wrote the instruction, so that a run of it never counts as the owner's own words. */
+  writtenByBot: Schema.optionalKey(Schema.Boolean),
 });
 export type BotRoutine = typeof BotRoutine.Type;
 
@@ -676,6 +703,20 @@ export const BotTaskCancelInput = Schema.Struct({
   id: BotTaskId,
 });
 export type BotTaskCancelInput = typeof BotTaskCancelInput.Type;
+
+/** Stops what a bot does, all it has in line and what it handed on to other bots. */
+export const BotStopInput = Schema.Struct({
+  id: BotId,
+  /** Any turn of one of its jobs: only that job stops, with what it handed on. Of the master only the turn. */
+  taskId: Schema.optionalKey(BotTaskId),
+});
+export type BotStopInput = typeof BotStopInput.Type;
+
+export const BotStopResult = Schema.Struct({
+  /** How many turns that reached, of this bot and of others. None when it was over already. */
+  stopped: NonNegativeInt,
+});
+export type BotStopResult = typeof BotStopResult.Type;
 
 export const BotTaskApproveInput = Schema.Struct({
   id: BotTaskId,

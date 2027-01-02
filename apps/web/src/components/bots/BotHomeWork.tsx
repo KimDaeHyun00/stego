@@ -151,6 +151,7 @@ export function BotHomeWork({
             renderRow={(task) => (
               <HomeQueuedRow
                 bot={botsById.get(task.botId)!}
+                task={task}
                 title={taskTitle(task, allTasks)}
                 onOpen={() => onOpen(task.botId, taskTarget(task))}
                 onContextMenu={menuOf(task.botId, task)}

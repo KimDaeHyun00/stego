@@ -1,7 +1,7 @@
 import { scopeThreadRef } from "@stego-dev/client-runtime/environment";
-import type { Bot, BotTask, EnvironmentId } from "@stego-dev/contracts";
+import type { Bot, BotRoutine, BotTask, EnvironmentId } from "@stego-dev/contracts";
 import { replyWithSentMessages } from "@stego-dev/shared/toolOutput";
-import { T, useGT } from "gt-react";
+import { part, plural, T, useGT } from "gt-react";
 import { CircleStopIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
@@ -13,11 +13,13 @@ import { ChildThreadApprovals } from "../chat/ChildThreadApprovals";
 import { MessageCopyButton } from "../chat/MessageCopyButton";
 import { DotMatrix } from "../DotMatrix";
 import { Button } from "../ui/button";
+import { BotTurnRoutines } from "./BotChatRoutines";
 import {
   isLiveTask,
   liveReplyText,
   settledReplyText,
   splitLegacyReviewFeedback,
+  stoppedBy,
   type BotExchange,
 } from "./BotConversation.logic";
 import {
@@ -31,7 +33,13 @@ import { BotMarkdown } from "./BotFiles";
 import { BotHelpers } from "./BotHelpers";
 import { BotLiveText } from "./BotLiveText";
 import { BotLiveActivity, useBotLiveTurn } from "./BotLiveTurn";
-import { BotTurnFrame, MessageAction, MessageActions, arriveClassName } from "./BotMessage";
+import {
+  BotTurnFrame,
+  FoldingText,
+  MessageAction,
+  MessageActions,
+  arriveClassName,
+} from "./BotMessage";
 import { BotRequestCards } from "./BotRequestCards";
 import { BotLegacyReviewCard, BotReviewCard } from "./BotReviewCard";
 import { BotTurnReceipt } from "./BotTurnReceipt";
@@ -45,6 +53,7 @@ export type BotTurnHandlers = {
   readonly renderPlan?: ((task: BotTask) => ReactNode) | undefined;
   /** What the bot keeps from this turn, or null. */
   readonly renderLearned?: ((task: BotTask) => ReactNode) | undefined;
+  readonly onOpenRoutine?: ((routine: BotRoutine) => void) | undefined;
 };
 
 function QuietLine({ children }: { readonly children: ReactNode }) {
@@ -130,12 +139,17 @@ export function BotTurn({
   activity,
   waitingOnOwner,
   stopping,
+  routines,
+  roster,
+  allTasks,
+  partsAtWork,
   onReply,
   onRetry,
   onStop,
   onViewWork,
   renderPlan,
   renderLearned,
+  onOpenRoutine,
 }: {
   readonly bot: Bot;
   readonly exchange: BotExchange;
@@ -145,6 +159,12 @@ export function BotTurn({
   readonly activity: BotActivity | undefined;
   readonly waitingOnOwner: boolean;
   readonly stopping: boolean;
+  /** Those the bot set up or changed in this turn, its own and those of bots it leads. */
+  readonly routines: ReadonlyArray<BotRoutine>;
+  readonly roster: ReadonlyArray<Bot>;
+  readonly allTasks: ReadonlyArray<BotTask>;
+  /** How many other bots have a part of this work. Stop ends those parts too. */
+  readonly partsAtWork: number;
 } & BotTurnHandlers) {
   const gt = useGT();
   const live = isLiveTask(task);
@@ -160,6 +180,17 @@ export function BotTurn({
     : task.status === "planning"
       ? ""
       : replyWithSentMessages(turn.sent, liveReplyText(streamed ?? turn.rowText));
+  // The engine's own words on what holds the work up, where the line above does not say it all.
+  // What the bot itself put off, its reply has told.
+  const trouble =
+    !live ||
+    task.failureDetail === null ||
+    task.failureDetail.class === "usage_limit" ||
+    (task.failureDetail.code === "waits_until" && text !== "")
+      ? null
+      : task.failureDetail.message;
+  // Nothing runs for it while it is in line, so there is no time to count.
+  const startedAt = task.status === "queued" ? null : task.startedAt;
   const isWork = task.kind === "task";
   const openWork =
     onViewWork === undefined ? undefined : (opener: HTMLButtonElement) => onViewWork(task, opener);
@@ -168,13 +199,28 @@ export function BotTurn({
   const settledSilently = !live && text === "";
   const copies = !isWork && task.status === "done" && text !== "";
   const learned = renderLearned?.(task) ?? null;
+  const scheduled = onOpenRoutine !== undefined && routines.length > 0;
+  const isStopping = stopping || turn.phase === "stopping";
+  const stopper = stoppedBy(task, roster, allTasks);
   // The composer has a Stop of its own, but gives the place to Send as soon as there are words.
   const stop =
     !live || onStop === undefined || (task.status !== "queued" && task.threadId === null) ? null : (
       <MessageAction
         icon={CircleStopIcon}
-        label={stopping ? gt`Stopping…` : gt`Stop this work`}
-        disabled={stopping}
+        label={
+          isStopping
+            ? gt`Stopping…`
+            : partsAtWork === 0
+              ? gt`Stop this work`
+              : gt`${plural(
+                  { count: partsAtWork },
+                  {
+                    one: part`Stop this work and what ${{ count: partsAtWork }} other bot does for it`,
+                    other: part`Stop this work and what ${{ count: partsAtWork }} other bots do for it`,
+                  },
+                )}`
+        }
+        disabled={isStopping}
         onClick={() => onStop(task)}
       />
     );
@@ -204,7 +250,7 @@ export function BotTurn({
           <BotLiveActivity
             live={turn}
             planning={task.status === "planning"}
-            startedAt={task.startedAt}
+            startedAt={startedAt}
             environmentId={environmentId}
             onOpen={openWork}
           />
@@ -236,8 +282,8 @@ export function BotTurn({
           {receipt}
           {copies ? (
             <MessageActions
-              // Beside what was learned, a button that comes and goes would leave a hole in the row.
-              pinned={activity !== undefined || learned !== null}
+              // With something below the reply, a button that comes and goes would leave a hole.
+              pinned={activity !== undefined || learned !== null || scheduled}
               className="absolute -start-1.5 top-full pt-0.5"
             >
               <MessageCopyButton text={text} size="icon-xs" variant="ghost" />
@@ -254,7 +300,7 @@ export function BotTurn({
             <BotLiveActivity
               live={turn}
               planning={false}
-              startedAt={task.startedAt}
+              startedAt={startedAt}
               environmentId={environmentId}
               onOpen={openWork}
             />
@@ -262,32 +308,48 @@ export function BotTurn({
           {stop}
         </div>
       ) : null}
+      {trouble === null ? null : (
+        <div className="-mt-1 max-w-2xl min-w-0 ps-6 text-xs leading-5 text-muted-foreground">
+          <FoldingText text={trouble} />
+        </div>
+      )}
       {learned === null ? null : (
         // Beside the copy button, which hangs below the reply.
         <div className={cn("max-w-full min-w-0", copies && "-mt-1 ps-6")}>{learned}</div>
       )}
+      {scheduled ? (
+        <BotTurnRoutines
+          environmentId={environmentId}
+          bot={bot}
+          routines={routines}
+          roster={roster}
+          onOpen={onOpenRoutine}
+          // The copy button hangs below the reply.
+          className={copies && learned === null ? "mt-6" : undefined}
+        />
+      ) : null}
       {task.threadId === null ? null : (
         <BotHelpers
           threadRef={scopeThreadRef(environmentId, task.threadId)}
           taskId={task.id}
-          // The copy button hangs below the reply.
-          className={copies && learned === null ? "mt-6" : undefined}
+          className={copies && learned === null && !scheduled ? "mt-6" : undefined}
         />
       )}
-      {threadRef === null ? null : (
-        <div className="w-full max-w-2xl min-w-0 empty:hidden">
-          <ChildThreadApprovals threadRef={threadRef} />
-        </div>
+      {/* What was set aside shares its thread with the work that goes on meanwhile. */}
+      {threadRef === null || task.status === "queued" ? null : (
+        <>
+          <div className="w-full max-w-2xl min-w-0 empty:hidden">
+            <ChildThreadApprovals threadRef={threadRef} />
+          </div>
+          <BotRequestCards
+            key={threadRef.threadId}
+            threadRef={threadRef}
+            botName={bot.name}
+            // A run that a helper woke asks here too, and it may belong to an earlier turn or to none.
+            taskId={null}
+          />
+        </>
       )}
-      {live && task.threadId !== null ? (
-        <BotRequestCards
-          key={task.threadId}
-          threadRef={scopeThreadRef(environmentId, task.threadId)}
-          botName={bot.name}
-          // A run that a helper woke asks here too, and it may belong to an earlier turn or to none.
-          taskId={null}
-        />
-      ) : null}
       {task.status === "reviewing" && exchange.reviews.length === 0 ? (
         <span
           ref={observeVisibleAnimation}
@@ -342,7 +404,11 @@ export function BotTurn({
         <div className="flex min-h-6 flex-wrap items-center gap-x-2">
           <QuietLine>
             <DotMatrix mark="stopped" />
-            {gt({ context: "the owner stopped the bot while it was working" })`Stopped`}
+            {stopper === null
+              ? gt({ context: "the owner stopped the bot while it was working" })`Stopped`
+              : gt({
+                  context: "another bot stopped the bot while it was working",
+                })`Stopped by ${{ bot: stopper.name }}`}
           </QuietLine>
           <MessageActions pinned={activity !== undefined}>
             {text === "" ? null : <MessageCopyButton text={text} size="icon-xs" variant="ghost" />}
@@ -356,6 +422,11 @@ export function BotTurn({
               </Button>
             )}
           </MessageActions>
+          {task.stop?.reason == null ? null : (
+            <p className="basis-full ps-6 text-xs leading-5 wrap-anywhere text-muted-foreground">
+              {task.stop.reason}
+            </p>
+          )}
         </div>
       ) : null}
       {settledSilently && task.status === "done" && !isWork ? (

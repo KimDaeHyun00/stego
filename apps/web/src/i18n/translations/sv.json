@@ -1409,8 +1409,12 @@
       }
     ]
   ],
+  "41d3ce72e843d722": "Stoppade en bots arbete",
+  "b27779dd27c4d890": "Försökte stoppa en bots arbete",
   "99cadc030df0ce1d": "Föreslog något att komma ihåg",
   "9e6c2bacd699433c": "Försökte föreslå något att komma ihåg",
+  "bee5ffe174ab7980": "Uppdaterade rutinerna",
+  "248c5c584d28b549": "Försökte uppdatera rutinerna",
   "e0cb838355331a39": [
     [
       "count",
@@ -5753,6 +5757,20 @@
       }
     ]
   ],
+  "3844b1a22bd59e90": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Stoppade en bots arbete",
+        "declined": "Avböjde att stoppa en bots arbete",
+        "failed": "Kunde inte stoppa en bots arbete",
+        "inProgress": "Stoppar en bots arbete",
+        "other": "Stoppar en bots arbete",
+        "stopped": "Slutade stoppa en bots arbete"
+      }
+    ]
+  ],
   "89f7c6d44575ab3f": [
     [
       "status",
@@ -5764,6 +5782,34 @@
         "inProgress": "Föreslår något att komma ihåg",
         "other": "Föreslår något att komma ihåg",
         "stopped": "Slutade föreslå något att komma ihåg"
+      }
+    ]
+  ],
+  "209fe6519e409851": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Kontrollerade rutinerna",
+        "declined": "Avböjde att kontrollera rutinerna",
+        "failed": "Kunde inte kontrollera rutinerna",
+        "inProgress": "Kontrollerar rutinerna",
+        "other": "Kontrollerar rutinerna",
+        "stopped": "Slutade kontrollera rutinerna"
+      }
+    ]
+  ],
+  "f83d4e0e61741eff": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Uppdaterade rutinerna",
+        "declined": "Avböjde att uppdatera rutinerna",
+        "failed": "Kunde inte uppdatera rutinerna",
+        "inProgress": "Uppdaterar rutinerna",
+        "other": "Uppdaterar rutinerna",
+        "stopped": "Slutade uppdatera rutinerna"
       }
     ]
   ],
@@ -6175,8 +6221,11 @@
   "97c920e64027b2bd": "Lista teamets bottar",
   "9ba78d7069de708f": "Ge arbete till en bot",
   "c06b8f2357dcddf1": "Kontrollera bottarnas arbete",
+  "5569831f1ce0d3a5": "Stoppa en bots arbete",
   "501efd52e1ee6a93": "Föreslå nya bottar",
   "56717b15424a50e8": "Föreslå något att komma ihåg",
+  "52665a38a69a2650": "Kontrollera rutinerna",
+  "839544cd3e98f76a": "Uppdatera rutinerna",
   "b77bd7bdd63ad5e9": "Starta en swarm",
   "5549d947fd0d0fac": "Skriv på Swarm-tavlan",
   "2ae3aa2e2b0761c0": "Läs Swarm-tavlan",
@@ -8456,6 +8505,7 @@
     ]
   ],
   "a23adc330fb9a3a3": "Visa mindre",
+  "eee55f379809f92f": "Övriga projekt",
   "fe5f1534c99e4ced": "Behöver dig",
   "1c8202dc72ed807c": "Fästa",
   "3b9253caa570fffe": "Aktiva",
@@ -9775,6 +9825,9 @@
   "d443381056a9f613": "Leder alla projekt. Du pratar bara med en bot.",
   "420628fd6f57c528": "Organisationsschema",
   "03919bf9cf3b76b9": "Dra ett kort till ett annat, eller högerklicka på det, för att flytta en bot.",
+  "5e86ed2338772555": "Rutiner",
+  "25058ad50d935408": "Rutin",
+  "ce20acdd29418dee": ["Öppna rutinen ", ["name"]],
   "7fac62d6ff31a6b3": [
     "Du är inte inloggad på ",
     ["host"],
@@ -9841,6 +9894,7 @@
   "fa68bbc238232ff1": "Verified",
   "afe1e5380caf8989": "Archived",
   "a53bfce15a9e9bdd": "Kört fast",
+  "7ef1eaf153f48b3e": "Väntar",
   "852726cb2574da2f": "Det gick inte att ändra botkaraktären.",
   "79fa492278c626a5": "History",
   "b2ee4206eda4da66": "Växla högerpanelen",
@@ -9891,6 +9945,7 @@
   "3efe9450d1a16066": "Kunde inte starta en ny kontext.",
   "e594d05ee1506071": "Ny kontext startad",
   "a7a269be80880e5b": ["Nästa meddelande till ", ["bot"], " öppnar en ren tråd."],
+  "72c34410e07595b7": "Kunde inte köra rutinen.",
   "967379e24f7b176b": "Aktivera arbetsflöden för att använda Swarm",
   "0b92c30299789863": "Swarms använder Stegos bakgrundsmotor för arbetsflöden för att planera uppgifter, köra flera agenter parallellt och återuppta mellan steg. Den är för närvarande avstängd för den här servern.",
   "c163e3cd422163ee": "Swarms använder Stegos bakgrundsmotor för arbetsflöden för att planera uppgifter, köra flera agenter parallellt och återuppta mellan steg. Aktivera den i Inställningar → Labs → Arbetsflöden.",
@@ -9937,6 +9992,11 @@
   "670d029ec64ebfe1": "Google vill att du verifierar ditt konto innan jag kan fortsätta.",
   "a88a8bd4dee7112b": "Det gick inte att starta det här med de nuvarande inställningarna.",
   "b84a2ba3409d741d": "Min AI-tjänst stötte på ett problem, så det här är inte klart.",
+  "7013e04bced15ce1": "Väntar på min tur",
+  "95eaad5a6a1d034a": ["Jag väntar till ", ["time"], " och fortsätter sedan"],
+  "a1dd183ccbfee6dc": "Något kom i vägen. Jag försöker igen av mig själv",
+  "64b0c37c680044f2": "Slut på användning. Jag fortsätter så snart det finns utrymme",
+  "b00622e394091cb0": ["Slut på användning. Jag fortsätter senast: ", ["time"]],
   "b355b1bd2946be09": "Öppna arbetsreglerna",
   "91aadfc843c600de": "Verifiera Google-konto",
   "95a4d75880de9b1c": "Botens filer kunde inte läsas",
@@ -10063,6 +10123,7 @@
   "a678242327c2fafc": "Discard edits",
   "e04df0aa4c7bceef": "Spara inte",
   "843f4220ea4a9a02": "Arbetar med flera delar samtidigt",
+  "5274e0fdc6fa45c5": "Stoppar…",
   "98688e2516f72397": [
     [
       "count",
@@ -10073,6 +10134,7 @@
       }
     ]
   ],
+  "dae119349d6af01d": "Väntar på något som körs i bakgrunden",
   "cd593be2ebe7f3b3": "Skriver en plan",
   "0eb5c38a1e9afea6": "Skriver",
   "254cca2ba9f9dc24": "Sätter igång",
@@ -10121,6 +10183,7 @@
   "739debb4259fc9eb": "Swarm kunde inte nå sitt mål",
   "7f4a79c46b57db5f": "Swarm misslyckades",
   "44a96680e3ec8bc2": "Öppna Swarm",
+  "0ba42000e4014da5": "Misslyckades",
   "b349f7ebe462c779": "Cancelled",
   "c2497530ef5689c3": "Stoppad",
   "e56127b3b3891df6": "Failed",
@@ -10134,15 +10197,28 @@
   "895a4f59927030b2": "Skickas när servern är tillbaka",
   "2cb70c8709566f23": "Skickar…",
   "ecf8bfd2a92ab47b": ["Öppna arbetet hos ", ["name"], " som tilldelade detta"],
+  "539e69bdd946468b": ["Tillagt av ", ["name"]],
   "70c855b430484fa6": ["Tilldelad av ", ["name"]],
   "521527791938d629": ["Öppna arbetet hos ", ["name"], " som rapporten gäller"],
+  "1590e5ce30ee5843": "håller fortfarande på",
   "3fe2e4c4a341b146": "har en fråga",
   "cb771e47a2250859": "har rapporterat",
   "2b1b5d3c78bb0c35": ["har rapporterat · ", ["outcome"]],
   "8f436a77985ef204": "Send this as work",
   "fc4524549a538381": "Avbröts innan den lästes",
+  "73295420fefde3aa": ["Avbröts av ", ["bot"], " innan den lästes"],
   "c354d7744802ebf6": "Ditt svar",
   "4677cb8c2a2aced8": "Uppgift",
+  "c6758fd83c413a3b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Visa ", ["count"], " rapport till"],
+        "other": ["Visa ", ["count"], " rapporter till"]
+      }
+    ]
+  ],
   "bba3b5fbc160c0b6": "Redigera",
   "51f10dd23308909e": "Ta bort",
   "2745d9d92eb03522": "En lagkamrat har rapporterat",
@@ -10195,6 +10271,7 @@
       }
     ]
   ],
+  "6b460e51bb5ef11d": "Stoppa allt",
   "ace3070cbeb32e31": "Visa färre",
   "8993a70f71458fe6": "Skapa en egen",
   "cb2c2ca7b5b67fdf": "Team",
@@ -10311,7 +10388,6 @@
   "dcb200a3781ed48b": "Aktiv",
   "4f7ea0cbd22eaf0e": "Kunde inte spara rutinen.",
   "bf501e8ad682bae4": "Kunde inte ta bort rutinen.",
-  "72c34410e07595b7": "Kunde inte köra rutinen.",
   "55cc028bbade2a8f": "Körning köad",
   "c822644918042b5b": [["Instruktionen ligger i kön för ", ["_gt_1"], "."]],
   "3bb6704f3e6b6dd8": "Beskriv vad den här boten ska göra.",
@@ -10335,8 +10411,8 @@
   "21d0ab2cb7685f9c": "Inte nu",
   "9907874ad7c7f7d3": "Senaste körningen startade inte",
   "ee29435a561b86a5": "Inte schemalagd",
-  "0d72d0f07308f553": [["Aktivera ", ["_gt_1"]]],
   "709d86689f6886fc": "Kunde inte uppdatera rutinen.",
+  "0d72d0f07308f553": [["Aktivera ", ["_gt_1"]]],
   "ae333e1e6cdaba34": "Läser in rutiner",
   "a8b3010ad8e3d3a9": [
     ["bot"],
@@ -10350,7 +10426,6 @@
   "ee3624f690dee81b": "Kör nu",
   "4d1c5bb2b01074f8": "Pausa",
   "cce906b01b3a034a": "Återuppta",
-  "5e86ed2338772555": "Rutiner",
   "099d460c132df3c5": "Pausad",
   "00d12a9379981adc": "Avslutade",
   "c88f30b05c0106f7": "Vem ska göra det?",
@@ -10454,7 +10529,6 @@
   "967cea1fd0c5a715": "Back to the bot",
   "f1107fe9eba31cbb": "Behöver godkännande",
   "20f2bf651ad24bbe": "Behöver svar",
-  "0ba42000e4014da5": "Misslyckades",
   "708d0df0c2804cfb": "Idle",
   "4ba63730cfe328e8": "Master",
   "c025b509367cc6ac": "Kapten",
@@ -10666,10 +10740,20 @@
   "0a09fa91f92ea690": "Tilldela en uppgift",
   "4947bd44227df6c6": "Välj bot att tilldela",
   "0d32f864cd7198a1": "Pågående Swarm-körningar",
-  "5274e0fdc6fa45c5": "Stoppar…",
   "e835c90c66c7e33e": "Stoppa det här arbetet",
+  "5a9a91f2d8c5171d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Stoppa det här arbetet och det som ", ["count"], " annan bot gör för det"],
+        "other": ["Stoppa det här arbetet och det som ", ["count"], " andra bottar gör för det"]
+      }
+    ]
+  ],
   "7e4867affdc5944d": "Granskas av en oberoende granskare.",
   "f806b574afe23782": "Det här blev inte klart.",
+  "fdf8e102b24024aa": ["Stoppat av ", ["bot"]],
   "70271664adc1453d": "Klart. Jag har inget att tillägga.",
   "64718c51cac41363": "Visa arbete",
   "4dfe32ac16cb370e": "Klart, men det är oklart om resultatet har kontrollerats.",
@@ -10991,7 +11075,6 @@
   "5ab6871c01dee1db": "Skriv ditt eget svar eller lämna tomt för att använda det valda alternativet",
   "dda50387fe076103": "Välj ett projekt ovan för att starta en tråd",
   "94722bcbd8fb621e": "Aktivera en leverantör i Inställningar för att skicka ett meddelande",
-  "aa043d5d3cbc027c": "Använd föreslagen prompt",
   "1729510a38d64340": "Live-transkribering",
   "f8f53a7be3e36bb7": [
     "Byt till",
@@ -12018,6 +12101,7 @@
   "bfec903268f98568": "misslyckad",
   "f89100d54ae622a7": "avbruten",
   "80c1884a08d542b2": "avbruten",
+  "2f8dfff0499404a7": "Använd föreslaget svar",
   "a004925201ea5f96": ["Terminalutdrag, ", ["label"]],
   "f983c86e40757526": ["Rad ", ["lineStart"]],
   "5ab46cb99970414f": "Inspelad terminalutdata",
@@ -19320,8 +19404,6 @@
   "aa563a3e67781f17": "Återställ gräns för tomma kontroller",
   "cc8ba418826c62db": "Gräns för tomma kontroller",
   "bb45f1f3e73b1a88": "Blandat",
-  "f3b0b93f97762fce": "Föreslår nästa meddelande i inmatningsfältet efter svar från Claude eller Codex. Tryck Tab för att använda. Använder en cachad förfrågan per förslag (kräver Codex 0.165+; Claude vid omstart).",
-  "ab8c13ed56c1c28b": "Föreslå nästa prompt",
   "87a95a22006fcdc9": "Låter Stego hantera inloggning för HTTP MCP-verktyg så inga uppgifter hamnar i agentkonfigurationer. Öppna trådar uppdateras vid omstart.",
   "889c35cc22f62748": "MCP-gateway",
   "a9a30551ce8c448f": "Simlock-enhetsvärdar",
@@ -21608,6 +21690,9 @@
   "2853fd05d87932f7": "För trådtitlar och annan genererad text. Versionshantering har en egen inställning. Textgeneratorer från Leverantörer visas också här.",
   "539e8eba01e1978b": "Återställ modell för textgenerering till standard",
   "05747a6c1e5a21d8": "Modellen för textgenerering sparades inte",
+  "a595e7fe47d7490a": "Ett tomt meddelandefält visar ett svar du kanske vill skicka, i trådar och till bottar. Tab fyller i det. Varje svar är en liten förfrågan till modellen för textgenerering.",
+  "d5e0db88d725316b": "Återställ föreslagna svar till standard",
+  "a02a92c1ef18d378": "Föreslagna svar",
   "cd3bbca43f9ed096": "De valda målen använder olika strömningslägen.",
   "8875da1dd20012e8": "Återställ strömning av svar till standard",
   "474db3fce8eb73f9": "Uppdateringar",
@@ -21924,7 +22009,6 @@
   "5100b41c18d510a4": "beta länka en annan dator vps peer agenter arbetar där delegera",
   "250a9fc4b7e8bbda": "beta arbetsflöde workflow beständiga körningar automatisering steg schema webhook mapp",
   "a212c047d47e6738": "arbetsflöde historik lagring radera hoppade tomma kontroller webhook",
-  "7e4e0b984dd8e00d": "beta tabb autokomplettering förutsäg nästa meddelande claude codex spöktext",
   "68cb5aca87d53d1d": "beta mcp server gateway logga in oauth token claude codex anslutning proxy",
   "6c09c8eca7fa5da8": "Simlock-enhetsvärdar (alfa)",
   "f64cfb78d6194173": "beta alpha simlock callstack simulator emulator ios android pool lån gateway",
@@ -22000,6 +22084,7 @@
   "d5a157cc8a5c372f": "bekräftelse skrivbordsapp avsluta direkt håll dubbelklicka tryck två gånger",
   "bed4704b95c0dafd": "bildgenerering bild foto illustration rita chatgpt codex nano banana gemini google antigravity",
   "2446344cc0192553": "genererade trådtitlar versionshantering innehåll standardleverantör",
+  "8bd9004a881fccbc": "föreslå svar nästa prompt meddelande tabb autokomplettering förutsäg spöktext bot",
   "d503b7b5c884e329": "genererade trådtitlar prompt anpassad stil namngivning byt namn generera om",
   "4a586e2689f2d497": "om sök efter uppdateringar ladda ner installera uppgradera version",
   "44d8a71d6a8af6ff": "versionskanal stabil latest nightly förhandsversion",

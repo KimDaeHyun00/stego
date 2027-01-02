@@ -5691,7 +5691,7 @@ it.effect(
 );
 
 it.effect(
-  "ProviderSessionManagerV2.releaseSettledMemory reclaims settled sessions, suggestions, and orphan subscribers while protecting busy turns and pending runtime requests",
+  "ProviderSessionManagerV2.releaseSettledMemory reclaims settled sessions and orphan subscribers while protecting busy turns and pending runtime requests",
   () =>
     Effect.gen(function* () {
       const state = yield* Ref.make(emptyState);
@@ -5829,45 +5829,25 @@ it.effect(
           runtimePolicy,
         });
 
-        // Create an orphan subscriber and cache a prompt suggestion on idleSessionId.
+        // Create an orphan subscriber on idleSessionId.
         yield* idleRuntime.subscribeEvents!;
-        const idleEventQueue = (yield* Ref.get(state)).eventQueues.get(String(idleSessionId))!;
-        yield* Queue.offer(idleEventQueue, {
-          type: "prompt_suggestion.updated",
-          driver: CODEX_DRIVER,
-          threadId: idleThreadId,
-          runId: idAllocator.derive.run({ threadId: idleThreadId, ordinal: 1 }),
-          text: "Try running tests",
-        });
-        const cachedBefore = yield* manager.subscribePromptSuggestion(idleThreadId).pipe(
-          Stream.filter((suggestion) => suggestion !== null),
-          Stream.runHead,
-        );
-        assert.isTrue(Option.isSome(cachedBefore));
 
-        // Non-aggressive trim with fresh age keeps active sessions and fresh suggestions intact.
+        // Non-aggressive trim with fresh age keeps active sessions intact.
         const gentle = yield* manager.releaseSettledMemory!({
           aggressive: false,
           minIdleMs: 60_000,
         });
         assert.equal(gentle.releasedSessions, 0);
-        assert.equal(gentle.clearedSuggestions, 0);
         assert.equal(gentle.prunedSubscribers, 0);
 
-        // Aggressive trim releases only the settled idle session, prunes its orphan subscriber,
-        // and clears its settled suggestion while keeping both busy and pending-request sessions live.
+        // Aggressive trim releases only the settled idle session and prunes its orphan subscriber
+        // while keeping both busy and pending-request sessions live.
         const aggressive = yield* manager.releaseSettledMemory!({ aggressive: true });
         assert.equal(aggressive.releasedSessions, 1);
         assert.equal(aggressive.prunedSubscribers, 1);
-        assert.equal(aggressive.clearedSuggestions, 1);
         assert.isFalse(yield* manager.isLive(idleSessionId));
         assert.isTrue(yield* manager.isLive(pendingReqSessionId));
         assert.isTrue(yield* manager.isLive(busySessionId));
-
-        const cachedAfter = yield* manager
-          .subscribePromptSuggestion(idleThreadId)
-          .pipe(Stream.runHead);
-        assert.isTrue(Option.isSome(cachedAfter) && cachedAfter.value === null);
       }).pipe(
         Effect.provide(
           layerTest({

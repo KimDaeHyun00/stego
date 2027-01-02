@@ -2,6 +2,7 @@ import { OrchestratorMcpFailure } from "@stego-dev/contracts";
 import { OrchestratorToolkit } from "./tools.ts";
 import * as Effect from "effect/Effect";
 
+import { SET_ASIDE_RULE } from "../../../bots/botPreamble.ts";
 import * as PeerForwarding from "../../../peer/PeerForwarding.ts";
 import * as PeerLinkRequests from "../../../peer/PeerLinkRequests.ts";
 import * as PeerLinks from "../../../peer/PeerLinks.ts";
@@ -56,11 +57,18 @@ const handlers = {
       return yield* service.botSend(scope, input);
     }),
   ),
-  bot_tasks: McpToolAccess.readsAsCaller(() =>
+  bot_tasks: McpToolAccess.readsAsCaller((input) =>
     Effect.gen(function* () {
       const scope = yield* McpInvocationContext.McpInvocationContext;
       const service = yield* OrchestratorMcpService.OrchestratorMcpService;
-      return yield* service.botTasks(scope);
+      return yield* service.botTasks(scope, input);
+    }),
+  ),
+  bot_stop: McpToolAccess.actsAsCaller((input) =>
+    Effect.gen(function* () {
+      const scope = yield* McpInvocationContext.McpInvocationContext;
+      const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+      return yield* service.botStop(scope, input);
     }),
   ),
   bot_create: McpToolAccess.actsAsCaller((input) =>
@@ -75,6 +83,20 @@ const handlers = {
       const scope = yield* McpInvocationContext.McpInvocationContext;
       const service = yield* OrchestratorMcpService.OrchestratorMcpService;
       return yield* service.botLearn(scope, input);
+    }),
+  ),
+  bot_routines: McpToolAccess.readsAsCaller(() =>
+    Effect.gen(function* () {
+      const scope = yield* McpInvocationContext.McpInvocationContext;
+      const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+      return yield* service.botRoutines(scope);
+    }),
+  ),
+  bot_schedule: McpToolAccess.actsAsCaller((input) =>
+    Effect.gen(function* () {
+      const scope = yield* McpInvocationContext.McpInvocationContext;
+      const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+      return yield* service.botSchedule(scope, input);
     }),
   ),
   stego_workflow_stop: McpToolAccess.writesThreads(
@@ -109,6 +131,17 @@ const handlers = {
           awaited: input.waiting ?? true,
         })
         .pipe(
+          // Told here as well: a bot that sets an alarm has missed that it can step aside instead.
+          Effect.map((marked) =>
+            input.waiting === false ||
+            caller.thread.botId === undefined ||
+            caller.thread.swarm !== undefined
+              ? marked
+              : {
+                  ...marked,
+                  note: `All your other work stands still until this ends, which is right only for a test or a build of your own. If it waits for anything else and this turn ends with a receipt, stop it now. ${SET_ASIDE_RULE}`,
+                },
+          ),
           Effect.mapError(
             (cause) =>
               new OrchestratorMcpFailure({

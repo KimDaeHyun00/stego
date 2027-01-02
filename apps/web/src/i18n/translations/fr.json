@@ -1419,8 +1419,12 @@
       }
     ]
   ],
+  "41d3ce72e843d722": "Travail d’un bot arrêté",
+  "b27779dd27c4d890": "Tentative d’arrêt du travail d’un bot",
   "99cadc030df0ce1d": "Élément à retenir suggéré",
   "9e6c2bacd699433c": "Tentative de suggestion d’un élément à retenir",
+  "bee5ffe174ab7980": "Routines mises à jour",
+  "248c5c584d28b549": "Tentative de mise à jour des routines",
   "e0cb838355331a39": [
     [
       "count",
@@ -5811,6 +5815,20 @@
       }
     ]
   ],
+  "3844b1a22bd59e90": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Travail d’un bot arrêté",
+        "declined": "Refus d’arrêter le travail d’un bot",
+        "failed": "Impossible d’arrêter le travail d’un bot",
+        "inProgress": "Arrêt du travail d’un bot",
+        "other": "Arrêt du travail d’un bot",
+        "stopped": "Arrêt du travail d’un bot interrompu"
+      }
+    ]
+  ],
   "89f7c6d44575ab3f": [
     [
       "status",
@@ -5822,6 +5840,34 @@
         "inProgress": "Suggestion d’un élément à retenir",
         "other": "Suggestion d’un élément à retenir",
         "stopped": "Arrêt de la suggestion d’un élément à retenir"
+      }
+    ]
+  ],
+  "209fe6519e409851": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Routines vérifiées",
+        "declined": "Refus de vérifier les routines",
+        "failed": "Impossible de vérifier les routines",
+        "inProgress": "Vérification des routines",
+        "other": "Vérification des routines",
+        "stopped": "Arrêt de la vérification des routines"
+      }
+    ]
+  ],
+  "f83d4e0e61741eff": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Routines mises à jour",
+        "declined": "Refus de mettre à jour les routines",
+        "failed": "Impossible de mettre à jour les routines",
+        "inProgress": "Mise à jour des routines",
+        "other": "Mise à jour des routines",
+        "stopped": "Arrêt de la mise à jour des routines"
       }
     ]
   ],
@@ -6233,8 +6279,11 @@
   "97c920e64027b2bd": "Lister les bots de l’équipe",
   "9ba78d7069de708f": "Confier du travail à un bot",
   "c06b8f2357dcddf1": "Vérifier le travail des bots",
+  "5569831f1ce0d3a5": "Arrêter le travail d’un bot",
   "501efd52e1ee6a93": "Proposer de nouveaux bots",
   "56717b15424a50e8": "Suggérer un élément à retenir",
+  "52665a38a69a2650": "Vérifier les routines",
+  "839544cd3e98f76a": "Mettre à jour les routines",
   "b77bd7bdd63ad5e9": "Démarrer un Swarm",
   "5549d947fd0d0fac": "Publier sur le tableau du Swarm",
   "2ae3aa2e2b0761c0": "Lire le tableau du Swarm",
@@ -8557,6 +8606,7 @@
     ]
   ],
   "a23adc330fb9a3a3": "Afficher moins",
+  "eee55f379809f92f": "Autres projets",
   "fe5f1534c99e4ced": "Besoin de vous",
   "1c8202dc72ed807c": "Épinglés",
   "3b9253caa570fffe": "Actifs",
@@ -9885,6 +9935,9 @@
   "d443381056a9f613": "Dirige tous vos projets. Vous parlez à un seul bot.",
   "420628fd6f57c528": "Organigramme",
   "03919bf9cf3b76b9": "Faites glisser une carte sur une autre, ou faites un clic droit dessus, pour déplacer un bot.",
+  "5e86ed2338772555": "Routines",
+  "25058ad50d935408": "Routine",
+  "ce20acdd29418dee": ["Ouvrir la routine ", ["name"]],
   "7fac62d6ff31a6b3": [
     "Vous n’êtes pas connecté à ",
     ["host"],
@@ -9956,6 +10009,7 @@
   "fa68bbc238232ff1": "Verified",
   "afe1e5380caf8989": "Archived",
   "a53bfce15a9e9bdd": "Au point mort",
+  "7ef1eaf153f48b3e": "En attente",
   "852726cb2574da2f": "Impossible de changer le personnage du bot.",
   "79fa492278c626a5": "History",
   "b2ee4206eda4da66": "Afficher/masquer le panneau de droite",
@@ -10006,6 +10060,7 @@
   "3efe9450d1a16066": "Impossible de démarrer un nouveau contexte.",
   "e594d05ee1506071": "Nouveau contexte démarré",
   "a7a269be80880e5b": ["Le prochain message à ", ["bot"], " ouvrira un fil vierge."],
+  "72c34410e07595b7": "Impossible d’exécuter la routine.",
   "967379e24f7b176b": "Activez les workflows pour utiliser Swarm",
   "0b92c30299789863": "Les Swarms s’appuient sur le moteur de workflows en arrière-plan de Stego pour planifier les tâches, exécuter plusieurs agents en parallèle et reprendre entre les étapes. Il est actuellement désactivé sur ce serveur.",
   "c163e3cd422163ee": "Les Swarms s’appuient sur le moteur de workflows en arrière-plan de Stego pour planifier les tâches, exécuter plusieurs agents en parallèle et reprendre entre les étapes. Activez-le dans Paramètres → Labs → Workflows.",
@@ -10052,6 +10107,11 @@
   "670d029ec64ebfe1": "Google vous demande de vérifier votre compte avant que je puisse continuer.",
   "a88a8bd4dee7112b": "Je n’ai pas pu commencer avec la configuration actuelle.",
   "b84a2ba3409d741d": "Mon service d’IA a rencontré un problème et je n’ai pas pu terminer.",
+  "7013e04bced15ce1": "J’attends mon tour",
+  "95eaad5a6a1d034a": ["J’attends. Je continuerai à partir de : ", ["time"]],
+  "a1dd183ccbfee6dc": "Quelque chose m’a bloqué. Je réessaierai de moi-même",
+  "64b0c37c680044f2": "Quota épuisé. Je continuerai dès qu’il y en aura de nouveau",
+  "b00622e394091cb0": ["Quota épuisé. Je continuerai au plus tard : ", ["time"]],
   "b355b1bd2946be09": "Ouvrir les règles de travail",
   "91aadfc843c600de": "Vérifier le compte Google",
   "95a4d75880de9b1c": "Impossible de lire les fichiers du bot",
@@ -10182,6 +10242,7 @@
   "a678242327c2fafc": "Discard edits",
   "e04df0aa4c7bceef": "Ne pas enregistrer",
   "843f4220ea4a9a02": "Travaille sur plusieurs parties à la fois",
+  "5274e0fdc6fa45c5": "Arrêt…",
   "98688e2516f72397": [
     [
       "count",
@@ -10192,6 +10253,7 @@
       }
     ]
   ],
+  "dae119349d6af01d": "J’attends quelque chose qui tourne en arrière-plan",
   "cd593be2ebe7f3b3": "Rédige un plan",
   "0eb5c38a1e9afea6": "Rédige",
   "254cca2ba9f9dc24": "Se met au travail",
@@ -10240,6 +10302,7 @@
   "739debb4259fc9eb": "Le Swarm n’a pas pu atteindre son objectif",
   "7f4a79c46b57db5f": "Le Swarm a échoué",
   "44a96680e3ec8bc2": "Ouvrir le Swarm",
+  "0ba42000e4014da5": "Échec",
   "b349f7ebe462c779": "Cancelled",
   "c2497530ef5689c3": "Arrêté",
   "e56127b3b3891df6": "Failed",
@@ -10253,15 +10316,28 @@
   "895a4f59927030b2": "Partira dès que le serveur sera de retour",
   "2cb70c8709566f23": "Envoi…",
   "ecf8bfd2a92ab47b": ["Ouvrir le travail de ", ["name"], " à l'origine de cette assignation"],
+  "539e69bdd946468b": ["Ajouté par ", ["name"]],
   "70c855b430484fa6": ["Assigné par ", ["name"]],
   "521527791938d629": ["Ouvrir le travail de ", ["name"], " couvert par ce rapport"],
+  "1590e5ce30ee5843": "est encore dessus",
   "3fe2e4c4a341b146": "a une question",
   "cb771e47a2250859": "a rendu compte",
   "2b1b5d3c78bb0c35": ["a rendu compte · ", ["outcome"]],
   "8f436a77985ef204": "Send this as work",
   "fc4524549a538381": "Annulé avant d’être lu",
+  "73295420fefde3aa": ["Annulé par ", ["bot"], " avant d’être lu"],
   "c354d7744802ebf6": "Votre réponse",
   "4677cb8c2a2aced8": "Tâche",
+  "c6758fd83c413a3b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Afficher ", ["count"], " rapport de plus"],
+        "other": ["Afficher ", ["count"], " rapports de plus"]
+      }
+    ]
+  ],
   "bba3b5fbc160c0b6": "Modifier",
   "51f10dd23308909e": "Supprimer",
   "2745d9d92eb03522": "Un coéquipier a rendu compte",
@@ -10327,6 +10403,7 @@
       }
     ]
   ],
+  "6b460e51bb5ef11d": "Tout arrêter",
   "ace3070cbeb32e31": "Afficher moins",
   "8993a70f71458fe6": "Créer le vôtre",
   "cb2c2ca7b5b67fdf": "Équipes",
@@ -10443,7 +10520,6 @@
   "dcb200a3781ed48b": "Active",
   "4f7ea0cbd22eaf0e": "Impossible d’enregistrer la routine.",
   "bf501e8ad682bae4": "Impossible de supprimer la routine.",
-  "72c34410e07595b7": "Impossible d’exécuter la routine.",
   "55cc028bbade2a8f": "Exécution mise en file",
   "c822644918042b5b": [["L’instruction est dans la file de ", ["_gt_1"], "."]],
   "3bb6704f3e6b6dd8": "Décrivez ce que ce bot doit faire.",
@@ -10467,8 +10543,8 @@
   "21d0ab2cb7685f9c": "Pas maintenant",
   "9907874ad7c7f7d3": "La dernière exécution n’a pas démarré",
   "ee29435a561b86a5": "Non planifiée",
-  "0d72d0f07308f553": [["Activer ", ["_gt_1"]]],
   "709d86689f6886fc": "Impossible de mettre à jour la routine.",
+  "0d72d0f07308f553": [["Activer ", ["_gt_1"]]],
   "ae333e1e6cdaba34": "Chargement des routines",
   "a8b3010ad8e3d3a9": [
     ["bot"],
@@ -10482,7 +10558,6 @@
   "ee3624f690dee81b": "Exécuter maintenant",
   "4d1c5bb2b01074f8": "Mettre en pause",
   "cce906b01b3a034a": "Reprendre",
-  "5e86ed2338772555": "Routines",
   "099d460c132df3c5": "En pause",
   "00d12a9379981adc": "Terminées",
   "c88f30b05c0106f7": "Qui doit s’en charger ?",
@@ -10586,7 +10661,6 @@
   "967cea1fd0c5a715": "Back to the bot",
   "f1107fe9eba31cbb": "Approbation requise",
   "20f2bf651ad24bbe": "Réponse requise",
-  "0ba42000e4014da5": "Échec",
   "708d0df0c2804cfb": "Idle",
   "4ba63730cfe328e8": "Principal",
   "c025b509367cc6ac": "Capitaine",
@@ -10798,10 +10872,20 @@
   "0a09fa91f92ea690": "Assigner une tâche",
   "4947bd44227df6c6": "Choisir le bot à qui assigner",
   "0d32f864cd7198a1": "Swarms en cours",
-  "5274e0fdc6fa45c5": "Arrêt…",
   "e835c90c66c7e33e": "Arrêter ce travail",
+  "5a9a91f2d8c5171d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Arrêter ce travail et la part de ", ["count"], " autre bot"],
+        "other": ["Arrêter ce travail et la part de ", ["count"], " autres bots"]
+      }
+    ]
+  ],
   "7e4867affdc5944d": "En cours de vérification par un réviseur indépendant.",
   "f806b574afe23782": "Je n’ai pas pu terminer.",
+  "fdf8e102b24024aa": ["Arrêté par ", ["bot"]],
   "70271664adc1453d": "J’ai terminé et je n’ai rien à ajouter.",
   "64718c51cac41363": "Voir le travail",
   "4dfe32ac16cb370e": "J’ai terminé, mais on ne sait pas si le résultat a été vérifié.",
@@ -11129,7 +11213,6 @@
   "5ab6871c01dee1db": "Saisissez votre propre réponse, ou laissez vide pour utiliser l’option sélectionnée",
   "dda50387fe076103": "Choisissez un projet ci-dessus pour démarrer un fil",
   "94722bcbd8fb621e": "Activez un fournisseur dans les Paramètres pour envoyer un message",
-  "aa043d5d3cbc027c": "Utiliser le prompt suggéré",
   "1729510a38d64340": "Transcription en direct",
   "f8f53a7be3e36bb7": [
     "Passer à",
@@ -12162,6 +12245,7 @@
   "bfec903268f98568": "en échec",
   "f89100d54ae622a7": "annulé",
   "80c1884a08d542b2": "interrompu",
+  "2f8dfff0499404a7": "Utiliser la réponse suggérée",
   "a004925201ea5f96": ["Extrait du terminal, ", ["label"]],
   "f983c86e40757526": ["Ligne ", ["lineStart"]],
   "5ab46cb99970414f": "Sortie du terminal capturée",
@@ -19516,8 +19600,6 @@
   "aa563a3e67781f17": "Réinitialiser la limite d’historique des vérifications vides",
   "cc8ba418826c62db": "Limite de vérifications vides",
   "bb45f1f3e73b1a88": "Mixte",
-  "f3b0b93f97762fce": "Suggère un message de suivi dans le champ après une réponse de Claude ou Codex. Appuyez sur Tab pour l’utiliser. Consomme une requête en cache par suggestion (Codex 0.165+ requis ; Claude après redémarrage).",
-  "ab8c13ed56c1c28b": "Suggérer le prochain prompt",
   "87a95a22006fcdc9": "Laisse Stego gérer la connexion aux outils HTTP MCP pour garder les identifiants hors des configs d’agents. Reconnectez-vous ici ; les fils ouverts s’actualisent au redémarrage.",
   "889c35cc22f62748": "Passerelle MCP",
   "a9a30551ce8c448f": "Hôtes d’appareils Simlock",
@@ -21856,6 +21938,9 @@
   "2853fd05d87932f7": "Pour les titres des fils et les autres textes générés. La gestion de versions a son propre paramètre. Les générateurs de texte des Fournisseurs apparaissent aussi ici.",
   "539e8eba01e1978b": "Réinitialiser le modèle de génération de texte à la valeur par défaut",
   "05747a6c1e5a21d8": "Modèle de génération de texte non enregistré",
+  "a595e7fe47d7490a": "Un champ de message vide affiche une réponse que vous pourriez envoyer, dans les fils et aux bots. Tab l’insère. Chacune est une petite requête au modèle de génération de texte.",
+  "d5e0db88d725316b": "Réinitialiser les réponses suggérées à la valeur par défaut",
+  "a02a92c1ef18d378": "Réponses suggérées",
   "cd3bbca43f9ed096": "Les cibles sélectionnées utilisent des modes d’affichage progressif différents.",
   "8875da1dd20012e8": "Réinitialiser le streaming des réponses à la valeur par défaut",
   "474db3fce8eb73f9": "Mises à jour",
@@ -22172,7 +22257,6 @@
   "5100b41c18d510a4": "bêta associer une autre machine vps pair agents y travaillent déléguer",
   "250a9fc4b7e8bbda": "bêta workflow exécutions durables automatisation étapes planification webhook dossier",
   "a212c047d47e6738": "workflow historique rétention supprimer exécutions ignorées vérifications vides webhook",
-  "7e4e0b984dd8e00d": "bêta tab autocomplétion prédire prochain message claude codex texte fantôme",
   "68cb5aca87d53d1d": "bêta mcp serveur passerelle gateway connexion oauth jeton claude codex connecteur proxy",
   "6c09c8eca7fa5da8": "Hôtes d’appareils Simlock (alpha)",
   "f64cfb78d6194173": "bêta alpha simlock callstack simulateur émulateur ios android pool bail passerelle",
@@ -22248,6 +22332,7 @@
   "d5a157cc8a5c372f": "confirmation app de bureau quitter direct maintenir double clic appuyer deux fois",
   "bed4704b95c0dafd": "génération d’images image photo illustration dessiner chatgpt codex nano banana gemini google antigravity",
   "2446344cc0192553": "titres de fils générés gestion de versions contenu fournisseur par défaut",
+  "8bd9004a881fccbc": "suggérer réponse prochain prompt message tab autocomplétion prédire texte fantôme bot",
   "d503b7b5c884e329": "titres de fils générés prompt style personnalisé nommage renommer régénérer",
   "4a586e2689f2d497": "à propos rechercher des mises à jour télécharger installer mettre à niveau version",
   "44d8a71d6a8af6ff": "canal de publication stable latest nightly préversion",

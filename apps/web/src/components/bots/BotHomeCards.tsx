@@ -12,6 +12,7 @@ import { FaceStack, PhaseMark, PhaseWord } from "../swarm/LiveSwarmPeople";
 import { useLiveSwarmWords } from "../swarm/useLiveSwarmWords";
 import { BotAvatar } from "./BotAvatar";
 import { settledReplyText } from "./BotConversation.logic";
+import { useBotWaitText } from "./BotFailure";
 import { learnHeading } from "./botKnowledge.logic";
 import { WorkElapsed } from "./BotLiveTurn";
 import { botToneStyle } from "./BotMessage";
@@ -211,7 +212,9 @@ export function HomeWorkingRow({
   const shell = useThreadShell(
     row.threadId === null ? null : { environmentId, threadId: row.threadId },
   );
+  const waitText = useBotWaitText(row.task);
   const words =
+    waitText ??
     compactBotPreviewText(latestBotWords(shell, row.startedAt)) ??
     (row.kind === "planning"
       ? gt`Writing a plan`
@@ -226,7 +229,13 @@ export function HomeWorkingRow({
       mark={
         <DotMatrix
           mark={
-            row.kind === "planning" ? "writing" : row.kind === "working" ? "working" : "scanning"
+            waitText !== null
+              ? "paused"
+              : row.kind === "planning"
+                ? "writing"
+                : row.kind === "working"
+                  ? "working"
+                  : "scanning"
           }
         />
       }
@@ -295,24 +304,31 @@ export function HomeSwarmRow({
 
 export function HomeQueuedRow({
   bot,
+  task,
   title,
   onOpen,
   onContextMenu,
 }: {
   readonly bot: Bot;
+  readonly task: BotTask;
   readonly title: string;
   readonly onOpen: () => void;
   readonly onContextMenu: MouseEventHandler;
 }) {
+  const waitText = useBotWaitText(task);
   return (
     <HomeRow
       bot={bot}
-      mark={<DotMatrix mark="queued" />}
+      mark={<DotMatrix mark={waitText === null ? "queued" : "paused"} />}
       title={title}
       aside={null}
       onOpen={onOpen}
       onContextMenu={onContextMenu}
-    />
+    >
+      {waitText === null ? null : (
+        <span className={cn("truncate", detailClassName)}>{waitText}</span>
+      )}
+    </HomeRow>
   );
 }
 

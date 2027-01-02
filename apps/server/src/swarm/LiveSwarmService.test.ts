@@ -416,40 +416,51 @@ it.effect("honors a transport failure that explicitly forbids retry", () =>
   }).pipe(Effect.scoped, Effect.provide(testLayer)),
 );
 
-it.effect("rests a member at its usage limit until the limit ends or the owner says so", () =>
-  Effect.gen(function* () {
-    const { engine, id, look, swarms, team } = yield* withSwarm();
-    yield* team("api", "page");
-    yield* engine.says("lead", "Waiting.");
-    const resetAt = DateTime.formatIso(DateTime.add(yield* DateTime.now, { hours: 1 }));
-    yield* engine.fails("api", { class: "usage_limit", resetAt });
-    yield* engine.fails("page", { class: "usage_limit" });
-    assert.deepEqual(
-      [(yield* look).state("api"), (yield* look).state("page")],
-      ["paused", "paused"],
-    );
-    // Another account may take over in a moment, so the lead is not troubled at once.
-    assert.deepEqual(engine.told("lead"), []);
-    yield* TestClock.adjust("20 seconds");
-    assert.include(engine.told("lead").join("\n"), "@api reached a usage limit");
-    yield* TestClock.adjust("50 minutes");
-    assert.deepEqual([engine.told("api").length, engine.told("page").length], [0, 0]);
-    yield* TestClock.adjust("11 minutes");
-    assert.equal(engine.told("api").length, 1);
-    assert.include(engine.told("api")[0], "cut short");
+it.effect(
+  "rests a member at its usage limit until it ends, or an hour where nobody knows when",
+  () =>
+    Effect.gen(function* () {
+      const { engine, id, look, swarms, team } = yield* withSwarm();
+      yield* team("api", "page");
+      yield* engine.says("lead", "Waiting.");
+      const resetAt = DateTime.formatIso(DateTime.add(yield* DateTime.now, { minutes: 90 }));
+      yield* engine.fails("api", { class: "usage_limit", resetAt });
+      yield* engine.fails("page", { class: "usage_limit" });
+      assert.deepEqual(
+        [(yield* look).state("api"), (yield* look).state("page")],
+        ["paused", "paused"],
+      );
+      // Another account may take over in a moment, so the lead is not troubled at once.
+      assert.deepEqual(engine.told("lead"), []);
+      yield* TestClock.adjust("20 seconds");
+      const news = engine.told("lead").join("\n");
+      assert.include(news, "@api reached a usage limit");
+      assert.include(news, "Nobody knows when it ends.");
+      yield* TestClock.adjust("50 minutes");
+      assert.deepEqual([engine.told("api").length, engine.told("page").length], [0, 0]);
+      yield* TestClock.adjust("11 minutes");
+      assert.deepEqual([engine.told("api").length, engine.told("page").length], [0, 1]);
+      const heard = engine.told("lead").length;
+      yield* engine.fails("page", { class: "usage_limit" });
+      yield* TestClock.adjust("30 minutes");
+      assert.deepEqual([engine.told("api").length, engine.told("page").length], [1, 1]);
+      assert.include(engine.told("api")[0], "cut short");
+      yield* TestClock.adjust("31 minutes");
+      assert.equal(engine.told("page").length, 2);
+      assert.equal(engine.told("lead").length, heard);
 
-    yield* TestClock.adjust("1 day");
-    assert.equal(engine.told("page").length, 0);
-    yield* swarms.controlMember({ swarmId: id, handle: "page", action: "retry" }, "owner");
-    yield* TestClock.adjust("1 second");
-    assert.equal(engine.told("page").length, 1);
-    assert.equal((yield* look).state("page"), "working");
-  }).pipe(Effect.scoped, Effect.provide(testLayer)),
+      yield* engine.fails("page", { class: "usage_limit" });
+      yield* TestClock.adjust("1 minute");
+      yield* swarms.controlMember({ swarmId: id, handle: "page", action: "retry" }, "owner");
+      yield* TestClock.adjust("1 second");
+      assert.equal(engine.told("page").length, 3);
+      assert.equal((yield* look).state("page"), "working");
+    }).pipe(Effect.scoped, Effect.provide(testLayer)),
 );
 
-it.effect("lets a member rest for good once it was refused over and over", () =>
+it.effect("lets a member ask once an hour after it was refused over and over", () =>
   Effect.gen(function* () {
-    const { engine, id, look, swarms, team } = yield* withSwarm();
+    const { engine, look, team } = yield* withSwarm();
     yield* team("api");
     let refusals = 0;
     for (; refusals < 30 && (yield* look).state("api") === "working"; refusals += 1) {
@@ -459,8 +470,7 @@ it.effect("lets a member rest for good once it was refused over and over", () =>
     }
     assert.equal(refusals, 20);
     assert.equal((yield* look).state("api"), "paused");
-    yield* swarms.controlMember({ swarmId: id, handle: "api", action: "retry" }, "owner");
-    yield* TestClock.adjust("1 second");
+    yield* TestClock.adjust("1 hour");
     assert.equal((yield* look).state("api"), "working");
   }).pipe(Effect.scoped, Effect.provide(testLayer)),
 );

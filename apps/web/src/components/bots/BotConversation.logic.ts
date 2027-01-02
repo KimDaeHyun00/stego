@@ -8,11 +8,14 @@ import type {
   OrchestrationV2Run,
   OrchestrationV2Subagent,
   OrchestrationV2ThreadProjection,
+  OrchestrationV2TurnItem,
 } from "@stego-dev/contracts";
+import { openWork, stopsFrom } from "@stego-dev/shared/botWork";
 import { completionReceiptDisplay } from "@stego-dev/shared/completionReceipt";
 import { formatModelSlugName } from "@stego-dev/shared/model";
+import * as DateTime from "effect/DateTime";
 
-import type { BotOutgoing } from "~/state/bots";
+import { byTurn, turnAt, type BotOutgoing } from "~/state/bots";
 import { collapseHarnessPrompt } from "../chat/harnessSlashCommands";
 
 /** One message to the bot and everything that answers it. */
@@ -22,7 +25,11 @@ export type BotExchange = {
   readonly task: BotTask | null;
   readonly outgoing: BotOutgoing | null;
   readonly reviews: ReadonlyArray<BotTask>;
+  /** What the turn read along with the task: reports that had waited too, or a later addition. */
+  readonly joined: ReadonlyArray<BotTask>;
 };
+
+const NOTHING_JOINED: ReadonlyArray<BotTask> = [];
 
 type BotConversationItem =
   | { readonly type: "exchange"; readonly at: string; readonly exchange: BotExchange }
@@ -37,16 +44,24 @@ export type BotConversationDay = {
 
 export type BotConversationModel = {
   readonly items: ReadonlyArray<BotConversationItem>;
-  /** Messages in line behind other work, oldest first. They join `items` when their turn starts. */
+  /** In line behind other work, in the order they start. They join `items` when their turn does. */
   readonly waiting: ReadonlyArray<BotExchange>;
   /** Still queued with nothing before it, so its turn begins any moment. */
   readonly starting: BotTask | null;
 };
 
-/** The states that hold the bot's single slot; a queued task behind one of them has to wait. */
+/** What holds the bot's single slot; a queued task behind it has to wait. */
 function occupiesBot(task: BotTask): boolean {
   return (
-    task.status === "planning" || task.status === "active" || task.status === "awaiting_approval"
+    task.status === "planning" ||
+    task.status === "active" ||
+    task.status === "awaiting_approval" ||
+    // In front but unable to start. A review has its place beside the work it is about, and what
+    // goes on again keeps its own, so neither stands in the line.
+    (task.status === "queued" &&
+      (task.kind === "review" || isSetAside(task)) &&
+      task.failureDetail !== null &&
+      task.failureDetail.code !== "waits_until")
   );
 }
 
@@ -74,12 +89,27 @@ function matchOutgoing(
   return byTaskId;
 }
 
+/** What the owner says in chat starts ahead of reports and assignments that were there before. */
+function goesFirst({ task, outgoing }: BotExchange): boolean {
+  return task === null
+    ? outgoing?.kind === "chat"
+    : task.kind === "chat" && task.delegatedByTaskId === undefined;
+}
+
 /** `onHold` keeps everything in line: an archived bot starts nothing new. */
 export function buildBotConversation(
   tasks: ReadonlyArray<BotTask>,
   outgoing: ReadonlyArray<BotOutgoing>,
   onHold = false,
+  joined: ReadonlyArray<BotTask> = NOTHING_JOINED,
 ): BotConversationModel {
+  const joinedByTaskId = new Map<BotTask["id"], Array<BotTask>>();
+  for (const task of joined) {
+    if (task.joinedTaskId === undefined) continue;
+    const others = joinedByTaskId.get(task.joinedTaskId);
+    if (others === undefined) joinedByTaskId.set(task.joinedTaskId, [task]);
+    else others.push(task);
+  }
   const messages = tasks.filter((task) => task.kind !== "review");
   const messageIds = new Set(messages.map((task) => task.id));
   const reviewsByTaskId = new Map<string, Array<BotTask>>();
@@ -104,51 +134,46 @@ export function buildBotConversation(
   // The server's answer can overtake the row it is about, so only a row on screen settles one.
   const settledKeys = new Set(messages.map((task) => outgoingByTaskId.get(task.id)?.key));
   const items: Array<BotConversationItem> = [];
-  const waiting: Array<BotExchange> = [];
-  let starting: BotTask | null = null;
-  let occupied = onHold || tasks.some(occupiesBot);
-  const place = (exchange: BotExchange, at: string, inLine: boolean) => {
-    if (inLine && occupied) {
-      waiting.push(exchange);
-      return;
+  const line: Array<BotExchange> = [];
+  for (const task of [...messages, ...orphanReviews].toSorted(byTurn)) {
+    const at = turnAt(task);
+    if (task.kind === "review") {
+      items.push({ type: "orphan-review", at, review: task });
+      continue;
     }
-    items.push({ type: "exchange", at, exchange });
-    if (!inLine) return;
-    starting = exchange.task;
-    occupied = true;
-  };
-  for (const task of messages) {
     const sent = outgoingByTaskId.get(task.id) ?? null;
-    place(
-      {
-        key: sent?.key ?? task.id,
-        task,
-        outgoing: sent,
-        reviews: reviewsByTaskId.get(task.id) ?? [],
-      },
-      task.createdAt,
-      task.status === "queued",
-    );
+    const exchange: BotExchange = {
+      key: sent?.key ?? task.id,
+      task,
+      outgoing: sent,
+      reviews: reviewsByTaskId.get(task.id) ?? [],
+      joined: joinedByTaskId.get(task.id) ?? NOTHING_JOINED,
+    };
+    if (task.status === "queued" && !isSetAside(task)) line.push(exchange);
+    else items.push({ type: "exchange", at, exchange });
   }
-  for (const message of outgoing) {
-    if (settledKeys.has(message.key)) continue;
-    // A message that failed to send waits for the owner, not for the bot.
-    place(
-      { key: message.key, task: null, outgoing: message, reviews: [] },
-      message.createdAt,
-      message.status !== "failed",
-    );
+  const unsettled = outgoing
+    .filter((message) => !settledKeys.has(message.key))
+    .map((message) => ({
+      key: message.key,
+      task: null,
+      outgoing: message,
+      reviews: [],
+      joined: NOTHING_JOINED,
+    }));
+  // A message that failed to send waits for the owner, not for the bot.
+  line.push(...unsettled.filter((exchange) => exchange.outgoing.status !== "failed"));
+  line.sort((left, right) => Number(goesFirst(right)) - Number(goesFirst(left)));
+  const next = onHold || tasks.some(occupiesBot) ? undefined : line.shift();
+  const starting = next?.task ?? null;
+  if (next !== undefined && starting !== null) {
+    items.push({ type: "exchange", at: starting.createdAt, exchange: next });
   }
-  for (const review of orphanReviews) {
-    const index = items.findIndex(
-      (item) =>
-        item.type === "exchange" && (item.exchange.task?.ordinal ?? Infinity) > review.ordinal,
-    );
-    const item = { type: "orphan-review" as const, at: review.createdAt, review };
-    if (index === -1) items.push(item);
-    else items.splice(index, 0, item);
+  for (const exchange of unsettled) {
+    if (line.includes(exchange)) continue;
+    items.push({ type: "exchange", at: exchange.outgoing.createdAt, exchange });
   }
-  return { items, waiting, starting };
+  return { items, waiting: line, starting };
 }
 
 /**
@@ -193,6 +218,11 @@ export function isLiveTask(task: BotTask): boolean {
   return task.status === "queued" || task.status === "planning" || task.status === "active";
 }
 
+/** Begun, with a rest that its bot goes on with later. Other work may come in between. */
+export function isSetAside(task: BotTask): boolean {
+  return task.status === "queued" && task.outcomeDetail !== null;
+}
+
 /** Taken out of the line before the bot read it, so the bot has nothing to say about it. */
 export function wasTakenBack(task: BotTask): boolean {
   return task.status === "cancelled" && task.threadId === null;
@@ -200,9 +230,31 @@ export function wasTakenBack(task: BotTask): boolean {
 
 /** Work that runs or broke off opens on its steps, everything else on what came of it. */
 export function firstWorkPanel(task: BotTask): "work" | "activity" {
-  const running = isLiveTask(task) && task.status !== "queued";
+  const running = isLiveTask(task) && (task.status !== "queued" || isSetAside(task));
   const brokeOff = task.status === "cancelled" || task.status === "failed";
   return running || (brokeOff && task.threadId !== null) ? "activity" : "work";
+}
+
+/** The task whose answer waits for the owner: the last one, once no other bot works on a part of it. */
+export function answeredTask(
+  { items, waiting }: BotConversationModel,
+  tasks: ReadonlyArray<BotTask>,
+): BotTask | null {
+  const last = items.findLast(
+    (item) =>
+      item.type === "exchange" &&
+      (item.exchange.task === null || !wasTakenBack(item.exchange.task)),
+  );
+  const task = last?.type === "exchange" ? last.exchange.task : null;
+  if (task?.status !== "done" || waiting.length > 0) return null;
+  const partsLeft = tasks.some(
+    ({ delegatedByTaskId, status }) =>
+      delegatedByTaskId === task.id &&
+      status !== "done" &&
+      status !== "failed" &&
+      status !== "cancelled",
+  );
+  return partsLeft ? null : task;
 }
 
 /** A live reply without its machine-readable receipt, which streams in as a trailing block. */
@@ -243,18 +295,49 @@ export function taskTitle(task: BotTask, allTasks: ReadonlyArray<BotTask>): stri
   return withModelNames(collapseHarnessPrompt(splitLegacyReviewFeedback(prompt).prompt));
 }
 
-/** The teammate's work a row came from: what it was assigned from, or what it reports on. */
+/** The teammate's work a row came from: what it was assigned from or added in, or what it reports on. */
 export function taskSource(
   task: BotTask,
   roster: ReadonlyArray<Bot>,
   allTasks: ReadonlyArray<BotTask>,
-): { readonly type: "assigned" | "report"; readonly bot: Bot; readonly task: BotTask } | null {
+): {
+  readonly type: "assigned" | "added" | "report";
+  readonly bot: Bot;
+  readonly task: BotTask;
+} | null {
   const sourceId = task.delegatedByTaskId ?? task.reportForTaskId;
   if (sourceId === undefined) return null;
   const source = allTasks.find((candidate) => candidate.id === sourceId);
   const bot = source === undefined ? undefined : roster.find(({ id }) => id === source.botId);
   if (source === undefined || bot === undefined) return null;
-  return { type: task.delegatedByTaskId === undefined ? "report" : "assigned", bot, task: source };
+  return {
+    type:
+      task.delegatedByTaskId === undefined
+        ? "report"
+        : task.continuesTaskId === undefined
+          ? "assigned"
+          : "added",
+    bot,
+    task: source,
+  };
+}
+
+/** How many other bots Stop reaches on a turn that runs: those with a part of its work. */
+export function partsAtWork(bot: Bot, task: BotTask, allTasks: ReadonlyArray<BotTask>): number {
+  if (!isLiveTask(task)) return 0;
+  const named = stopsFrom(bot.role, allTasks, task);
+  const { open } = openWork(allTasks, ({ id }) => id === named.id);
+  return new Set(open.flatMap(({ botId }) => (botId === bot.id ? [] : [botId]))).size;
+}
+
+/** The bot that stopped a piece of work for good. Null when its owner did, or nobody. */
+export function stoppedBy(
+  { stop }: BotTask,
+  roster: ReadonlyArray<Bot>,
+  allTasks: ReadonlyArray<BotTask>,
+): Bot | null {
+  const turn = stop?.byTaskId == null ? undefined : allTasks.find(({ id }) => id === stop.byTaskId);
+  return roster.find(({ id }) => id === turn?.botId) ?? null;
 }
 
 /** How long the bot worked on it, or null while it runs and for rows from before that was recorded. */
@@ -340,6 +423,30 @@ export function isPlanningRun(
   messages: ReadonlyArray<RunMessage>,
 ): boolean {
   return askedBy(run, runs, messages).endsWith(":plan");
+}
+
+/**
+ * The server ends by force what does not answer Stop: the work after ten seconds, then its helpers
+ * after ten more. Whatever goes on past this is told again, and can be stopped again.
+ */
+export const STOPPING_MAX_MS = 30_000;
+
+/**
+ * When Stop last reached the thread after a run began. The server goes by the thread too: words
+ * in line behind a turn of the thread's own have the Stop recorded on that turn.
+ */
+export function stoppedAtMs(
+  run: Pick<OrchestrationV2Run, "startedAt" | "requestedAt">,
+  turnItems: ReadonlyArray<Pick<OrchestrationV2TurnItem, "type" | "startedAt">>,
+): number | null {
+  const stops = turnItems.flatMap((item) =>
+    item.type === "run_interrupt_request" && item.startedAt !== null
+      ? [DateTime.toEpochMillis(item.startedAt)]
+      : [],
+  );
+  if (stops.length === 0) return null;
+  const last = Math.max(...stops);
+  return last > DateTime.toEpochMillis(run.startedAt ?? run.requestedAt) ? last : null;
 }
 
 /** Who a task's runs handed parts of the work to, each as its newest record says it stands. */

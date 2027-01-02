@@ -89,6 +89,21 @@ export interface BotTaskGroups {
 
 const byOrdinalDesc = (left: BotTask, right: BotTask) => right.ordinal - left.ordinal;
 
+/** When a turn began, or was asked for while it has not. */
+export const turnAt = (task: BotTask): string => task.startedAt ?? task.createdAt;
+
+/**
+ * The order turns ran in. Their numbers do not tell: what the owner says in chat starts ahead of
+ * reports and assignments that came before it.
+ */
+export function byTurn(left: BotTask, right: BotTask): number {
+  const [began, next] = [turnAt(left), turnAt(right)];
+  return began === next ? left.ordinal - right.ordinal : began < next ? -1 : 1;
+}
+
+const isLater = (task: BotTask, than: BotTask | undefined) =>
+  than === undefined || byTurn(task, than) > 0;
+
 /** Nobody leads all projects yet, and this server can have somebody who does. */
 export function useCanAddChief(
   environmentId: EnvironmentId | null,
@@ -141,13 +156,12 @@ export function openBotRequests(tasks: readonly BotTask[]): ReadonlyArray<BotTas
       .filter((task) => task.status !== "cancelled" && task.replyToTaskId !== undefined)
       .map((task) => task.replyToTaskId),
   );
-  const newest = new Map<BotId, number>();
-  const spoken = new Map<string, number>();
+  const newest = new Map<BotId, BotTask>();
+  const spoken = new Map<string, BotTask>();
   for (const task of tasks) {
-    newest.set(task.botId, Math.max(task.ordinal, newest.get(task.botId) ?? 0));
-    if (task.kind === "chat" && task.threadId !== null && !isAssigned(task)) {
-      spoken.set(task.threadId, Math.max(task.ordinal, spoken.get(task.threadId) ?? 0));
-    }
+    if (isLater(task, newest.get(task.botId))) newest.set(task.botId, task);
+    if (task.kind !== "chat" || task.threadId === null || isAssigned(task)) continue;
+    if (isLater(task, spoken.get(task.threadId))) spoken.set(task.threadId, task);
   }
   return tasks
     .filter(
@@ -156,8 +170,8 @@ export function openBotRequests(tasks: readonly BotTask[]): ReadonlyArray<BotTas
         (task.status === "done" &&
           task.outcome === "needs_input" &&
           !answered.has(task.id) &&
-          (task.threadId === null || (spoken.get(task.threadId) ?? 0) < task.ordinal) &&
-          (!isAssigned(task) || newest.get(task.botId) === task.ordinal)),
+          (task.threadId === null || isLater(task, spoken.get(task.threadId))) &&
+          (!isAssigned(task) || newest.get(task.botId) === task)),
     )
     .toSorted((left, right) => left.ordinal - right.ordinal);
 }
@@ -326,7 +340,7 @@ export function botActivity(
   let pendingPermission = false;
   const matchedThreadIds = new Set<string>();
   for (const task of tasks) {
-    if (latest === null || task.ordinal > latest.ordinal) latest = task;
+    if (isLater(task, latest ?? undefined)) latest = task;
     if (task.status === "awaiting_approval") needsApproval = true;
     // A message in line counts too: the bot takes the next one the moment it is free, and it must
     // not look idle for the instant between two turns.
@@ -334,7 +348,9 @@ export function botActivity(
       continue;
     }
     working = true;
-    const wait = task.threadId === null ? undefined : waits?.get(task.threadId);
+    // What waits in line asks nothing, also where its thread is the one that asks.
+    const wait =
+      task.threadId === null || task.status === "queued" ? undefined : waits?.get(task.threadId);
     if (!wait || wait.botId !== task.botId) continue;
     matchedThreadIds.add(wait.id);
     if (wait.hasPendingApprovals) needsApproval = true;
@@ -360,6 +376,11 @@ export function botActivity(
     openHireRequests(suggestions).find((request) => request.botId === effectiveBotId) ?? null;
   return {
     latest,
+    /** What the bot is on right now, which is not always the newest thing in line. */
+    current:
+      tasks.find((task) => task.status === "active" || task.status === "planning") ??
+      tasks.find((task) => task.status === "queued") ??
+      null,
     working: working || swarm !== undefined,
     needsApproval: needsApproval || swarm?.phase === "approval" || hire !== null,
     pending,

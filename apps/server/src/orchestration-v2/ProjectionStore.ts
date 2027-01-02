@@ -239,7 +239,7 @@ export type ProjectionLimitRecoveryCandidate = Pick<
   readonly modelSelection?: OrchestrationV2ThreadShell["modelSelection"];
   readonly latestRunProviderInstanceId?: OrchestrationV2Run["providerInstanceId"];
   readonly latestRunModelSelection?: OrchestrationV2Run["modelSelection"];
-  /** The message the stopped work began with: a continuation only says to go on. */
+  /** The message the stopped work began with: whatever went on with it says no more than that. */
   readonly workMessageId?: OrchestrationV2Run["userMessageId"];
   readonly projectId?: OrchestrationV2ThreadShell["projectId"];
   /** Accounts this work already stopped on, but for those whose limit has reset since. */
@@ -258,6 +258,8 @@ export const MAX_REFUSALS_IN_A_ROW = 20;
 const REFUSALS_WINDOW_MS = 24 * 60 * 60_000;
 /** A turn that ends sooner did no work. Claude alone waits a minute before it gives up. */
 export const REFUSED_WITHIN_MS = 2 * 60_000;
+/** How long work that goes on by itself leaves an account alone that named no reset. */
+export const UNKNOWN_RESET_RETRY_MS = 60 * 60_000;
 
 export type ProjectionThreadPullRequests = Pick<
   OrchestrationV2AppThread,
@@ -6336,6 +6338,21 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                     ON run.thread_id = ${thread.id} AND run.run_id = work.run_id
                   ORDER BY steps
                 `;
+          const [origin] = yield* sql<{ readonly message_id: string }>`
+            WITH RECURSIVE work(payload, steps) AS (
+              VALUES (${row.run_payload_json}, 0)
+              UNION ALL
+              SELECT run.payload_json, steps + 1
+              FROM work INNER JOIN orchestration_v2_projection_runs run
+                ON run.thread_id = ${thread.id} AND run.run_id = COALESCE(
+                  json_extract(payload, '$.usageLimitContinuationOfRunId'),
+                  json_extract(payload, '$.manualContinuationOfRunId'),
+                  json_extract(payload, '$.restartContinuationOfRunId')
+                )
+            )
+            SELECT json_extract(payload, '$.userMessageId') AS message_id
+            FROM work ORDER BY steps DESC LIMIT 1
+          `;
           const nowMs = DateTime.toEpochMillis(options.now);
           // The last turn that got any work done; those after it were refused at once.
           const worked = turns.findIndex((turn) => {
@@ -6386,7 +6403,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             modelSelection: thread.modelSelection,
             latestRunProviderInstanceId: latestRun.providerInstanceId,
             latestRunModelSelection: latestRun.modelSelection,
-            workMessageId: MessageId.make(turns.at(-1)?.message_id ?? latestRun.userMessageId),
+            workMessageId: MessageId.make(origin?.message_id ?? latestRun.userMessageId),
             latestRunCompletedAt:
               row.completed_at === null ? null : DateTime.makeUnsafe(row.completed_at),
             updatedAt: thread.updatedAt,

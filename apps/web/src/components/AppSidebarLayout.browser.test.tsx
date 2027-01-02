@@ -143,7 +143,9 @@ describe("glass workspace", () => {
       expect(pane.right).toBe("0px");
       expect(sidebar.getBoundingClientRect().right).toBe(chat.getBoundingClientRect().left);
       expect(chat.getBoundingClientRect().right).toBe(preview.getBoundingClientRect().left);
+      const panel = getComputedStyle(preview);
       expect([column.borderTopLeftRadius, column.borderTopRightRadius]).toEqual(["0px", "0px"]);
+      expect([panel.borderTopLeftRadius, panel.borderTopRightRadius]).toEqual(["0px", "14px"]);
       // No line shows where they meet: nothing is drawn there, and both have one color.
       const colors = ({ backgroundImage }: CSSStyleDeclaration) =>
         backgroundImage.match(/color\([^)]*\)/g) ?? [];

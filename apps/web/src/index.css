@@ -699,6 +699,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
 }
 
 @utility dialog-glass {
+  --pane-cover: var(--glass-sheet);
   background-color: color-mix(in srgb, var(--glass-sheet) var(--glass-opacity), transparent);
   background-image: linear-gradient(to bottom, var(--glass-shine), transparent 10rem);
   -webkit-backdrop-filter: blur(calc(var(--glass-blur) * 1.75)) saturate(1.5);
@@ -937,6 +938,32 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
     background-image: none;
     --tw-inset-shadow: 0 0 #0000;
     --tw-shadow: 0 0 #0000;
+  }
+}
+
+/* A heading that stays at the top while its section runs under it. Only then does it cover; at rest the
+   glass behind it shows. A browser that cannot tell the two apart covers always. */
+@utility sticky-heading {
+  position: sticky;
+  top: 0;
+  background-color: var(--pane-cover, var(--background));
+
+  @supports (container-type: scroll-state) {
+    container-type: scroll-state;
+    background-color: transparent;
+
+    &::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      z-index: -1;
+    }
+
+    @container scroll-state(stuck: top) {
+      &::before {
+        background-color: var(--pane-cover, var(--background));
+      }
+    }
   }
 }
 
@@ -2256,7 +2283,7 @@ html[data-theme-id="t3-chat"] [data-app-sidebar] {
   --contrast-placeholder: color-mix(
     in oklab,
     color-mix(in oklab, var(--placeholder) var(--appearance-contrast-base), var(--background)),
-    var(--appearance-contrast-target) var(--appearance-contrast-boost)
+    var(--appearance-contrast-target) var(--appearance-contrast-border-boost)
   );
   --contrast-secondary-label: color-mix(
     in oklab,
@@ -3038,8 +3065,19 @@ code {
   --diff-deletion-foreground: light-dark(var(--color-red-700), var(--color-red-400));
 }
 
-/* Chat width setting. Comfortable keeps the default --chat-content-max-width,
-   which sizes the timeline lane, the composer, and ChatCanvas's width probe. */
+/* The room a chat has for itself, without the panels beside it. */
+.chat-pane {
+  container-type: inline-size;
+}
+
+/* Chat width setting. --chat-content-max-width sizes the timeline lane, the composer, and
+   ChatCanvas's width probe. Comfortable takes a share of a large pane, in steps so text does not
+   wrap anew in every frame of a sliding panel. Each lane resolves cqi itself, so no other size
+   container may stand between it and the pane. */
+:root[data-chat-width="comfortable"] .chat-pane {
+  --chat-content-max-width: clamp(46rem, round(55cqi - 1rem, 5rem) + 1rem, 56rem);
+}
+
 :root[data-chat-width="wide"] {
   --chat-content-max-width: 72rem;
 }
@@ -3418,6 +3456,12 @@ html[data-stego-frosted="true"] {
   --pane-fill: color-mix(in srgb, var(--background) max(var(--glass-opacity), 64%), transparent);
   --pane-rim: rgb(255 255 255 / 80%);
   --pane-lit: #ffffff;
+  /* The soft line where two panes join. No fill lies under a pane's border, so it brings its own. */
+  --pane-join: color-mix(
+    in srgb,
+    color-mix(in srgb, var(--foreground) var(--glass-line-soft-strength), var(--pane-fill)),
+    var(--foreground) var(--appearance-contrast-border-boost)
+  );
   /* The sidebar and the page beside it are one sheet. It lets most light through at its left and
      closes from there until it is the page, so no line shows where the two meet. With less of its
      own colour at the left, the light would drown the muted inks. */
@@ -3431,6 +3475,12 @@ html[data-stego-frosted="true"] {
     in srgb,
     var(--sheet) max(60%, calc(1.8 * var(--glass-opacity) - 80%)),
     transparent
+  );
+  /* A pane near its top, as it looks with the light behind it, for what has to cover text there. */
+  --pane-cover: color-mix(
+    in srgb,
+    var(--background) max(var(--glass-opacity), 64%),
+    color-mix(in srgb, var(--shell-light-second) calc(0.75 * var(--shell-light-top)), var(--shell))
   );
   --shell: var(--app-chrome-background);
   /* The light of the start page (Horizon.css), and a second colour from above. */
@@ -3485,9 +3535,7 @@ html[data-stego-frosted="true"]
     [data-chat-shell] [data-chat-header],
     [data-chat-shell] [data-workspace-area="conversation"],
     [data-bot-detail-layout],
-    [data-preview-panel-mode="sheet"],
-    [data-preview-panel-mode="embedded"],
-    [data-right-panel-surface-content] > .bg-background
+    [data-preview-panel-mode]
   ) {
   background-color: transparent;
   background-image: none;
@@ -3503,7 +3551,7 @@ html[data-stego-frosted="true"]
   border-color: transparent;
 }
 
-/* A page that has no panes of its own is one pane. */
+/* A page that has no panes of its own is one pane, with its right panel in it. */
 html[data-stego-frosted="true"]
   :is(
     [data-slot="sidebar-inset"]:not(
@@ -3513,7 +3561,7 @@ html[data-stego-frosted="true"]
     [data-bots-home],
     [data-bot-detail-main],
     [data-bot-work-panel],
-    [data-preview-panel-mode="inline"],
+    :is([data-chat-shell], [data-bot-detail-layout]) > [data-preview-panel-mode="inline"],
     [data-chat-shell]:not([data-chat-embedded="true"]) > [data-chat-column]
   ) {
   background-color: var(--pane-fill);
@@ -3704,8 +3752,10 @@ html[data-stego-frosted="true"]
     }
   }
 
+  /* `:where` counts for nothing. With `:is` the longest line here would outweigh the rules below that
+     take a side off, and only for some of the panes. */
   html[data-stego-frosted="true"]
-    :is(
+    :where(
       [data-slot="sidebar-inset"]:not(
         :has([data-chat-shell], [data-bots-home], [data-bot-detail-layout], [data-no-projects-pane])
       ),
@@ -3713,13 +3763,14 @@ html[data-stego-frosted="true"]
       [data-bots-home],
       [data-bot-detail-main],
       [data-bot-work-panel],
-      [data-preview-panel-mode="inline"],
+      :is([data-chat-shell], [data-bot-detail-layout]) > [data-preview-panel-mode="inline"],
       [data-chat-shell]:not([data-chat-embedded="true"]) > [data-chat-column]
     ) {
     /* A scrollbar ends where the pane's corner begins to curve. */
     --app-scrollbar-end: calc(var(--pane-radius) - 0.25rem);
     border: 1px solid var(--pane-rim);
     border-radius: var(--pane-radius);
+    background-clip: padding-box;
     box-shadow: inset 0 1px 0 var(--pane-lit);
   }
 
@@ -3733,7 +3784,8 @@ html[data-stego-frosted="true"]
       [data-no-projects-pane],
       [data-bots-home],
       [data-bot-detail-main],
-      [data-preview-panel-mode="inline"][data-preview-panel-maximized="true"],
+      :is([data-chat-shell], [data-bot-detail-layout])
+        > [data-preview-panel-mode="inline"][data-preview-panel-maximized="true"],
       [data-chat-shell]:not([data-chat-embedded="true"]) > [data-chat-column]
     ) {
     border-left-width: var(--pane-seam, 1px);
@@ -3749,11 +3801,13 @@ html[data-stego-frosted="true"]
       padding-box;
   }
 
+  /* A page and the panel beside it are one sheet too, with a hairline between them. A panel that
+     slides shut still touches the page, so this holds until it is gone. */
   html[data-stego-frosted="true"]
     :is(
-      [data-chat-shell]:has(> [data-preview-panel-mode="inline"]:not([data-workspace-unavailable]))
-        > [data-chat-column],
-      [data-bot-detail-layout]:has(> [data-bot-work-panel]:not([inert])) > [data-bot-detail-main]
+      [data-chat-shell]:has(> [data-preview-panel-mode="inline"]) > [data-chat-column],
+      [data-bot-detail-layout]:has(> :is([data-bot-work-panel], [data-preview-panel-mode="inline"]))
+        > [data-bot-detail-main]
     ) {
     border-right: 0;
     border-top-right-radius: 0;
@@ -3761,19 +3815,28 @@ html[data-stego-frosted="true"]
   }
 
   html[data-stego-frosted="true"]
-    :is(
+    [data-preview-panel-mode="inline"][data-preview-panel-maximized="false"] {
+    border-left-color: var(--glass-line-soft);
+  }
+
+  html[data-stego-frosted="true"]
+    :is([data-chat-shell], [data-bot-detail-layout])
+    > :is(
       [data-preview-panel-mode="inline"][data-preview-panel-maximized="false"],
       [data-bot-work-panel]
     ) {
-    border-left-color: var(--glass-line-soft);
+    border-left-color: var(--pane-join);
     border-top-left-radius: 0;
     border-bottom-left-radius: 0;
   }
 
-  /* Pushed away by a maximised panel, the chat has no width left to put a border around. */
+  /* Pushed away by a maximised panel, the page has no width left to put a border around. */
   html[data-stego-frosted="true"]
-    [data-chat-shell]:not([data-chat-embedded="true"])
-    > [data-chat-column][data-chat-column-maximized-away="true"] {
+    :is(
+      [data-chat-shell]:not([data-chat-embedded="true"])
+        > [data-chat-column][data-chat-column-maximized-away="true"],
+      [data-bot-detail-main][inert]
+    ) {
     border-width: 0;
     box-shadow: none;
   }
@@ -3811,16 +3874,6 @@ html[data-stego-frosted="true"] [data-app-modal] [data-workspace-area="settings-
   border-color: var(--glass-line-soft);
   background-color: var(--glass-shade);
   background-image: none;
-}
-
-html[data-stego-frosted="true"] [data-preview-panel-mode] [data-surface-subheader] {
-  border-bottom-color: var(--glass-line-soft);
-  background-color: var(--pane-fill);
-}
-
-/* Over the whole page such a row would begin at the sidebar and show where the two meet. */
-html[data-stego-frosted="true"] [data-preview-panel-maximized="true"] [data-surface-subheader] {
-  background-color: transparent;
 }
 
 /* Fully opaque glass has nothing to blur. This must not match on `style`: each inline style change, as

@@ -447,7 +447,7 @@ it("leads to the chat of a bot that asks, and is quiet about it while that chat 
   focused = true;
   state.inApp = true;
   state.toast.mockReturnValue("toast");
-  const asks = (requestId: string) => ({
+  const asks = (requestId: string, status = "running") => ({
     status: "live",
     snapshot: Option.some({
       threads: [
@@ -458,12 +458,16 @@ it("leads to the chat of a bot that asks, and is quiet about it while that chat 
             pendingRequestId: requestId,
           }),
           botId: "bot",
+          ...(requestId === "" ? { status } : {}),
         },
       ],
     }),
   });
   state.shells.set("one", asks(""));
   app.start();
+  // It sees to a turn that broke off by itself, however often that happens.
+  state.shells.set("one", asks("", "failed"));
+  expect(state.toast).not.toHaveBeenCalled();
   state.shells.set("one", asks("request-1"));
   expect(state.toast).toHaveBeenCalledOnce();
   state.toast.mock.calls[0]![0].actionProps.onClick();

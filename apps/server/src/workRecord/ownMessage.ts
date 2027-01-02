@@ -8,6 +8,15 @@ export const OWN_THREAD_CONDITION = `
   AND json_type(thread.payload_json, '$.delegatedFrom') IS NOT 'object'
 `;
 
+/** A run, in SQL as `run`, that only carries on one before it, in words Stego wrote. */
+export const CONTINUING_RUN_CONDITION = `
+  COALESCE(
+    json_extract(run.payload_json, '$.restartContinuationOfRunId'),
+    json_extract(run.payload_json, '$.usageLimitContinuationOfRunId'),
+    json_extract(run.payload_json, '$.manualContinuationOfRunId')
+  ) IS NOT NULL
+`;
+
 /** A message, in SQL as `messages`, that the user wrote: no agent, schedule or guest did. */
 export const OWN_MESSAGE_CONDITION = `
   messages.role = 'user'

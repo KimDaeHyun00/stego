@@ -75,7 +75,7 @@ export function reportBotActionFailure(
   });
 }
 
-type StatusTone = "working" | "approval" | "answer" | "stuck" | "quiet";
+type StatusTone = "working" | "paused" | "approval" | "answer" | "stuck" | "quiet";
 
 function useBotStatus({
   bot,
@@ -101,6 +101,11 @@ function useBotStatus({
       };
     case "working":
       return { label: gt`Working`, tone: status };
+    case "paused":
+      return {
+        label: gt({ context: "status of a bot that goes on by itself later" })`Waiting`,
+        tone: status,
+      };
     case "idle":
       return null;
   }
@@ -108,6 +113,7 @@ function useBotStatus({
 
 const statusToneClassName: Record<StatusTone, string> = {
   working: "text-secondary-label",
+  paused: "text-muted-foreground",
   approval: "text-warning-foreground",
   answer: "text-info-foreground",
   stuck: "text-warning-foreground",

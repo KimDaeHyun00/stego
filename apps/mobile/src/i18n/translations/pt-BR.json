@@ -6064,8 +6064,12 @@
       }
     ]
   ],
+  "41d3ce72e843d722": "Parou o trabalho de um bot",
+  "b27779dd27c4d890": "Tentou parar o trabalho de um bot",
   "99cadc030df0ce1d": "Sugeriu algo para guardar",
   "9e6c2bacd699433c": "Tentou sugerir algo para guardar",
+  "bee5ffe174ab7980": "Atualizou as rotinas",
+  "248c5c584d28b549": "Tentou atualizar as rotinas",
   "e0cb838355331a39": [
     [
       "count",
@@ -10396,6 +10400,20 @@
       }
     ]
   ],
+  "3844b1a22bd59e90": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Parou o trabalho de um bot",
+        "declined": "Recusou-se a parar o trabalho de um bot",
+        "failed": "Falha ao parar o trabalho de um bot",
+        "inProgress": "Parando o trabalho de um bot",
+        "other": "Parando o trabalho de um bot",
+        "stopped": "Interrompeu a parada do trabalho de um bot"
+      }
+    ]
+  ],
   "89f7c6d44575ab3f": [
     [
       "status",
@@ -10407,6 +10425,34 @@
         "inProgress": "Sugerindo algo para guardar",
         "other": "Sugerindo algo para guardar",
         "stopped": "Parou de sugerir algo para guardar"
+      }
+    ]
+  ],
+  "209fe6519e409851": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Verificou as rotinas",
+        "declined": "Recusou-se a verificar as rotinas",
+        "failed": "Falha ao verificar as rotinas",
+        "inProgress": "Verificando as rotinas",
+        "other": "Verificando as rotinas",
+        "stopped": "Parou de verificar as rotinas"
+      }
+    ]
+  ],
+  "f83d4e0e61741eff": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Atualizou as rotinas",
+        "declined": "Recusou-se a atualizar as rotinas",
+        "failed": "Falha ao atualizar as rotinas",
+        "inProgress": "Atualizando as rotinas",
+        "other": "Atualizando as rotinas",
+        "stopped": "Parou de atualizar as rotinas"
       }
     ]
   ],
@@ -10798,8 +10844,11 @@
   "97c920e64027b2bd": "Listar os bots da equipe",
   "9ba78d7069de708f": "Passar trabalho a um bot",
   "c06b8f2357dcddf1": "Verificar o trabalho dos bots",
+  "5569831f1ce0d3a5": "Parar o trabalho de um bot",
   "501efd52e1ee6a93": "Propor novos bots",
   "56717b15424a50e8": "Sugerir algo para guardar",
+  "52665a38a69a2650": "Verificar as rotinas",
+  "839544cd3e98f76a": "Atualizar as rotinas",
   "b77bd7bdd63ad5e9": "Iniciar um Swarm",
   "5549d947fd0d0fac": "Publicar no mural do Swarm",
   "2ae3aa2e2b0761c0": "Ler o mural do Swarm",

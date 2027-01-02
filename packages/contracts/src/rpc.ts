@@ -514,6 +514,8 @@ import {
   BotRoutineUpsertInput,
   BotLookAroundRunNowInput,
   BotLookAroundRunNowResult,
+  BotStopInput,
+  BotStopResult,
   BotSuggestionDismissInput,
   BotSuggestionMutationResult,
   BotSuggestionStartInput,
@@ -530,6 +532,7 @@ import {
   BotTaskRejectInput,
   BotUpdateInput,
 } from "./bot.ts";
+import { SuggestedReply, SuggestedReplyInput } from "./suggestedReply.ts";
 import {
   WorkLinksListInput,
   WorkLinksListResult,
@@ -791,6 +794,7 @@ export const WS_METHODS = {
   botsTasksList: "bots.tasks.list",
   botsTasksEnqueue: "bots.tasks.enqueue",
   botsTasksCancel: "bots.tasks.cancel",
+  botsStop: "bots.stop",
   botsTasksApprove: "bots.tasks.approve",
   botsTasksReject: "bots.tasks.reject",
   botsFilesRead: "bots.files.read",
@@ -804,6 +808,8 @@ export const WS_METHODS = {
   botsSuggestionsStart: "bots.suggestions.start",
   botsSuggestionsDismiss: "bots.suggestions.dismiss",
   botsLookAroundRunNow: "bots.lookAround.runNow",
+
+  suggestedReplyGet: "suggestedReply.get",
 
   workLogSubscribe: "workLog.subscribe",
   workLinksList: "workLinks.list",
@@ -2592,16 +2598,6 @@ const WsOrchestrationV2SubscribeCommandOutputRpc = Rpc.make(
   },
 );
 
-const WsOrchestrationV2SubscribePromptSuggestionRpc = Rpc.make(
-  ORCHESTRATION_V2_WS_METHODS.subscribePromptSuggestion,
-  {
-    payload: OrchestrationV2RpcSchemas.subscribePromptSuggestion.input,
-    success: OrchestrationV2RpcSchemas.subscribePromptSuggestion.output,
-    error: EnvironmentAuthorizationError,
-    stream: true,
-  },
-);
-
 const WsSubscribeTerminalMetadataRpc = Rpc.make(WS_METHODS.subscribeTerminalMetadata, {
   payload: Schema.Struct({}),
   success: TerminalMetadataStreamEvent,
@@ -2899,6 +2895,12 @@ const WsBotsTasksCancelRpc = Rpc.make(WS_METHODS.botsTasksCancel, {
   error: Schema.Union([BotError, EnvironmentAuthorizationError]),
 });
 
+const WsBotsStopRpc = Rpc.make(WS_METHODS.botsStop, {
+  payload: BotStopInput,
+  success: BotStopResult,
+  error: Schema.Union([BotError, EnvironmentAuthorizationError]),
+});
+
 const WsBotsTasksApproveRpc = Rpc.make(WS_METHODS.botsTasksApprove, {
   payload: BotTaskApproveInput,
   success: BotTaskMutationResult,
@@ -2975,6 +2977,12 @@ const WsBotsLookAroundRunNowRpc = Rpc.make(WS_METHODS.botsLookAroundRunNow, {
   payload: BotLookAroundRunNowInput,
   success: BotLookAroundRunNowResult,
   error: Schema.Union([BotError, EnvironmentAuthorizationError]),
+});
+
+const WsSuggestedReplyGetRpc = Rpc.make(WS_METHODS.suggestedReplyGet, {
+  payload: SuggestedReplyInput,
+  success: SuggestedReply,
+  error: EnvironmentAuthorizationError,
 });
 
 const WsWorkLogSubscribeRpc = Rpc.make(WS_METHODS.workLogSubscribe, {
@@ -3171,6 +3179,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsBotsTasksListRpc,
   WsBotsTasksEnqueueRpc,
   WsBotsTasksCancelRpc,
+  WsBotsStopRpc,
   WsBotsTasksApproveRpc,
   WsBotsTasksRejectRpc,
   WsBotsFilesReadRpc,
@@ -3184,6 +3193,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsBotsSuggestionsStartRpc,
   WsBotsSuggestionsDismissRpc,
   WsBotsLookAroundRunNowRpc,
+  WsSuggestedReplyGetRpc,
   WsWorkLogSubscribeRpc,
   WsWorkLinksListRpc,
   WsWorkLinksUpdateRpc,
@@ -3364,5 +3374,4 @@ export const WsRpcGroup = RpcGroup.make(
   WsOrchestrationV2SubscribeShellRpc,
   WsOrchestrationV2SubscribeThreadRpc,
   WsOrchestrationV2SubscribeCommandOutputRpc,
-  WsOrchestrationV2SubscribePromptSuggestionRpc,
 ).middleware(RpcScopeAuthorization);

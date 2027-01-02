@@ -199,7 +199,7 @@ export interface ComposerPromptEditorProps {
   disabled: boolean;
   workspaceUnavailable?: boolean;
   placeholder: string;
-  /** Rendered after the placeholder text, such as a key hint. */
+  /** Marks the placeholder as a text to fill in, and follows it, such as with a key hint. */
   placeholderSuffix?: ReactNode;
   ariaLabel?: string | undefined;
   suggestionListId?: string | undefined;
@@ -2309,13 +2309,24 @@ function ComposerPromptEditorTiptapInner(
             />
             {isEmpty && contextRecords.size === 0 && placeholder ? (
               <div
+                dir="auto"
+                data-fillable={placeholderSuffix ? "" : undefined}
                 className={cn(
-                  "pointer-events-none relative col-start-1 row-start-1 leading-relaxed text-placeholder",
+                  "pointer-events-none relative col-start-1 row-start-1 text-start leading-relaxed wrap-break-word text-placeholder",
                   placeholderClassName,
                 )}
               >
-                {placeholder}
-                {placeholderSuffix}
+                {placeholderSuffix ? (
+                  <span
+                    key={placeholder}
+                    className="whitespace-break-spaces transition-opacity duration-300 starting:opacity-0 motion-reduce:transition-none"
+                  >
+                    {placeholder}
+                    {placeholderSuffix}
+                  </span>
+                ) : (
+                  placeholder
+                )}
               </div>
             ) : null}
           </div>

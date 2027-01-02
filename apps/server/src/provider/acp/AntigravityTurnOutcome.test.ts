@@ -175,7 +175,7 @@ describe("watchAntigravityPromptOutcome", () => {
         reusable({
           class: "usage_limit",
           message: "You have reached your Antigravity quota for this period.",
-          code: "RESOURCE_EXHAUSTED",
+          code: "QUOTA_EXHAUSTED",
           retryable: true,
           resetAt: "1970-01-01T01:00:00.000Z",
         }),
@@ -202,7 +202,7 @@ describe("watchAntigravityPromptOutcome", () => {
           reusable({
             class: "usage_limit",
             message: "You have reached your Antigravity quota for this period.",
-            code: "RESOURCE_EXHAUSTED",
+            code: "QUOTA_EXHAUSTED",
             retryable: true,
             resetAt: "2026-11-09T01:05:00.000Z",
           }),

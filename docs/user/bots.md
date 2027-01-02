@@ -28,6 +28,16 @@ Until all of them are done the bot counts as busy, so your next message waits in
 
 To name a model exactly, type `@` and the first letters of its name. This works in every bot's chat, in the master's chat, and on the bots' start page.
 
+## Let a bot start by itself
+
+Tell a bot when it should do something, for example "Look through GitHub trending every Monday at 9 and tell me what fits us" or "Remind me of the release tomorrow at 3". It sets up a **routine** at once and says when it first runs. There is no button to press. A card under its answer shows the name, the times, and the next run, and its switch pauses the routine. Select the card to change the words or the times yourself.
+
+You change a routine the same way: "Make that Friday at 10", "Not for the next few weeks", or "I don't need that anymore". The master can do this for every bot, and a captain for the bots of its project. The results then appear in the chat of the bot that runs the routine. When you did not ask for something regular but the bot thinks it would help, it offers it first.
+
+Each run starts with the name of its routine above the instruction. Select the name to open the routine. When a run fails, **Try again** starts it once more. Runs wait in line with the bot's other work, and each one uses quota like a message of yours. A bot sets up no more than 20, and none that runs more often than every five minutes.
+
+The bot's settings list all its routines under **Routines**. You can also create one there yourself, and try it with **Test run**. Times follow the clock of the computer that Stego's server runs on.
+
 ## Settle what only you can
 
 Whatever waits for you stands in the master's chat, whichever bot it comes from:
@@ -87,7 +97,25 @@ The last part decides how the bot sounds in its chat. A bot without one talks li
 
 While a bot works, its chat says in plain words what it is doing, such as **Reading files** or **Running a command**. Select that line to see every command, file, and tool. Once a task has ended, or a reply has failed or been stopped, **View work** shows them.
 
+**Stop** ends the work at hand together with what other bots do for it, and the bot goes on with the next message in line. On the master it ends only what the master itself is on, such as the check of a report, and the captains go on. **Stop all**, above the messages that wait, ends those too. You can also just write "stop" or "stop all" to the bot: it counts at once, and the bot then tells you what has stopped and what goes on. To stop one job of a team, tell the master or the captain which one. Nobody starts stopped work again before you ask.
+
+An AI that no longer answers is ended by force: the chat says **Stopping…** for about ten seconds, or twenty when a helper does not answer either.
+
+When you write to the master while it checks a report, it answers you first and then goes on with the check. In every bot's line, what you say comes before reports and assignments. Reports that waited for a captain are read together, so their cards stand above one answer.
+
+Bots also talk to each other while they work. A captain can add to work a bot already has, for example when you change your mind about a color, and a bot can send word from the middle of its work, for example that you can already open the game. Both show as cards in the chat of the bot that gets them.
+
+When every account is used up, the bot says so and goes on by itself as soon as one has room. Work that has not started yet waits in the same way. You do not have to do anything.
+
+When the connection breaks or the AI service has a fault, the bot says so and tries again by itself, first after a minute and then less often. **Stop** ends that. If you pick another AI for the bot, it goes on with that one at once.
+
+When part of some work can only be done later, such as after a usage limit, the bot says when it goes on and does its other work until then. **Stop** ends that work too.
+
+When a bot fails at work another bot gave it, that bot hears why. It looks for the cause, then hands the work on in another way or finishes it itself. What it cannot solve, it reports to whoever gave it the work, up to you. With notifications on, you are told once when work you gave a bot has failed.
+
 When a bot could not finish, it says why in its own words. If the message of its AI service tells you more, it stands below in small print. If Google asks you to verify your account, **Verify Google account** opens the page for it. **Done, not checked** means that the work is finished but its result has not been tested.
+
+Once the bot has answered, the empty message box shows a [reply you may want to send](./composer.md#suggested-replies) in faint text. Tab fills it in, and nothing is sent before you send it.
 
 ## Look at files beside the chat
 

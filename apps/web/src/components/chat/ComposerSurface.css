@@ -19,7 +19,8 @@
     padding-inline-start: 0.75rem;
   }
 
-  [data-inline-prompt] .text-placeholder,
+  /* A text to fill in wraps, as it will once it is filled in. */
+  [data-inline-prompt] .text-placeholder:not([data-fillable]),
   [data-inline-prompt] textarea::placeholder {
     overflow: hidden;
     white-space: nowrap;

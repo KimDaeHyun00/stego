@@ -85,6 +85,7 @@ import {
   answersTo,
   excerpt,
   isActive,
+  isKnownToRest,
   isLive,
   nextMoves,
   numberedHandles,
@@ -806,8 +807,7 @@ const make = Effect.gen(function* () {
       const until = failure?.resetAt ?? null;
       if (failure?.class === "usage_limit") {
         const retries = workedMs < ProjectionStore.REFUSED_WITHIN_MS ? member.retries + 1 : 0;
-        // Without a known end, or refused over and over, it goes on once someone writes to it or
-        // lets it try again.
+        // Refused over and over, the end its provider names means nothing.
         const resumesAt = retries < ProjectionStore.MAX_REFUSALS_IN_A_ROW ? until : null;
         draft.setMember(handle, {
           state: "paused",
@@ -1210,12 +1210,18 @@ const make = Effect.gen(function* () {
 
   /** Decides in one step who goes next and marks it, so no other look at the state repeats it. */
   const claim = (draft: SwarmDraft) => {
-    for (const { failure, handle, limitNoticeAt, resumesAt, state } of draft.members) {
+    for (const { failure, handle, limitNoticeAt, resumesAt, retries, state } of draft.members) {
       if (limitNoticeAt === null || Date.parse(limitNoticeAt) > Date.parse(draft.now)) continue;
       draft.setMember(handle, { limitNoticeAt: null });
       if (state !== "paused") continue;
-      notifyAbout(draft, handle, "out_of_quota", excerpt(failure ?? ""), resumesAt);
-      if (handle === LIVE_SWARM_LEAD && resumesAt === null) draft.setSwarm({ stalled: true });
+      // Where nobody knows the end it asks again each hour, and only the first refusal is news.
+      if (resumesAt === null)
+        draft.setMember(handle, {
+          cutOff: true,
+          resumesAt: laterThan(draft.now, ProjectionStore.UNKNOWN_RESET_RETRY_MS),
+        });
+      if (resumesAt !== null || retries <= 1 || !isKnownToRest(draft.posts, handle))
+        notifyAbout(draft, handle, "out_of_quota", excerpt(failure ?? ""), resumesAt);
     }
     const talk = isLive(draft.swarm)
       ? idleTalk({ swarm: draft.swarm, members: draft.members, posts: draft.posts })

@@ -3,9 +3,11 @@ import { useNavigate } from "@tanstack/react-router";
 import { T, useGT, useMessages } from "gt-react";
 import { ExternalLinkIcon } from "lucide-react";
 
+import { useDeadlinePassed } from "~/hooks/useDeadline";
 import { useClientSettings } from "~/hooks/useSettings";
 import { formatUpcomingTimestamp } from "../../timestampFormat";
 import { Button } from "../ui/button";
+import { isLiveTask } from "./BotConversation.logic";
 import { FoldingText } from "./BotMessage";
 
 type BotFailure = {
@@ -63,6 +65,33 @@ export function useBotFailureText(task: BotTask): BotFailure | null {
     case "unknown":
       return { text: gt`My AI service ran into a problem, so this isn't finished.`, detail };
   }
+}
+
+/** What holds up work under way, as the bot would say it. It goes on by itself once that is over. */
+export function useBotWaitText(task: BotTask | null): string | null {
+  const gt = useGT();
+  const messages = useMessages();
+  const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
+  const failure = task !== null && isLiveTask(task) ? task.failureDetail : null;
+  const resetAt = failure?.resetAt ?? null;
+  const isPast = useDeadlinePassed(resetAt === null ? null : Date.parse(resetAt));
+  if (failure === null) return null;
+  const time =
+    resetAt === null || isPast
+      ? null
+      : formatUpcomingTimestamp(resetAt, timestampFormat, undefined, undefined, messages);
+  // The bot set this time itself, for what can only be done then.
+  if (failure.code === "waits_until") {
+    return time === null
+      ? gt`Waiting for my turn`
+      : gt`I'm waiting until ${{ time }}, then I'll go on`;
+  }
+  if (failure.class !== "usage_limit") {
+    return gt`Something got in the way. I'll try again by myself`;
+  }
+  return time === null
+    ? gt`Out of usage. I'll go on as soon as there is room`
+    : gt`Out of usage. I'll go on by ${{ time }}`;
 }
 
 export function BotFailureText({ failure }: { readonly failure: BotFailure }) {

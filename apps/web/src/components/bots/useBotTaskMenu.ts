@@ -12,7 +12,7 @@ import { threadEnvironment } from "~/state/threads";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { useOrchestrationCommand } from "~/state/use-orchestration-command";
 import { useSidebarMobile } from "../ui/sidebar";
-import { firstWorkPanel, isLiveTask, settledReplyText } from "./BotConversation.logic";
+import { firstWorkPanel, isLiveTask, isSetAside, settledReplyText } from "./BotConversation.logic";
 import { reportBotActionFailure } from "./BotDetailHeader";
 
 /** Opening a bot's task, and what a right click on one offers, wherever it is listed. */
@@ -65,7 +65,10 @@ export function useBotTaskMenu(environmentId: EnvironmentId) {
       ...(canStop && (task.status === "queued" || (isLiveTask(task) && task.threadId !== null))
         ? [
             {
-              label: task.status === "queued" ? gt`Take it out of the line` : gt`Stop this work`,
+              label:
+                task.status === "queued" && !isSetAside(task)
+                  ? gt`Take it out of the line`
+                  : gt`Stop this work`,
               separatorBefore: true,
               run: () => void stopTask(task),
             },

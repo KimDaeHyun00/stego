@@ -5,6 +5,7 @@ import {
   type Bot,
   type BotHireMember,
   BotId,
+  BotRoutineId,
   type BotSuggestion,
   BotSuggestionId,
   type BotTask,
@@ -84,6 +85,7 @@ import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
 import type { McpInvocationScope } from "./McpInvocationContext.ts";
 import { idleThreadProjection, liveThreadShell } from "./McpToolAccess.testkit.ts";
+import * as BotRoutineService from "../bots/BotRoutineService.ts";
 import * as BotService from "../bots/BotService.ts";
 import * as OrchestratorMcpService from "./OrchestratorMcpService.ts";
 import { resolveRuntimeMode } from "./delegatedTaskModes.ts";
@@ -93,6 +95,7 @@ import type * as ProviderAdapter from "@stego-dev/provider-core/server/ProviderA
 const decodeTarget = Schema.decodeUnknownEffect(OrchestratorMcpTarget);
 
 const layerOrchestratorService = OrchestratorMcpService.layer.pipe(
+  Layer.provide(Layer.mock(BotRoutineService.BotRoutineService)({})),
   Layer.provide(Layer.mock(BotService.BotService)({})),
   Layer.provide(Layer.mock(ThreadLaunchService.ThreadLaunchService)({})),
   Layer.provide(Layer.mock(GitVcsDriver.GitVcsDriver)({})),
@@ -2304,6 +2307,7 @@ describe("OrchestratorMcpService provider resolution", () => {
             detail: "fatal: not a git repository (or any of the parent directories): .git",
           });
         const layerService = OrchestratorMcpService.layer.pipe(
+          Layer.provide(Layer.mock(BotRoutineService.BotRoutineService)({})),
           Layer.provide(Layer.mock(BotService.BotService)({})),
           Layer.provide(
             Layer.mock(ThreadLaunchService.ThreadLaunchService)({
@@ -2435,6 +2439,7 @@ describe("OrchestratorMcpService provider resolution", () => {
         }).pipe(
           Effect.provide(
             OrchestratorMcpService.layer.pipe(
+              Layer.provide(Layer.mock(BotRoutineService.BotRoutineService)({})),
               Layer.provide(Layer.mock(BotService.BotService)({})),
               Layer.provide(dependencies),
             ),
@@ -2836,6 +2841,7 @@ describe("OrchestratorMcpService provider resolution", () => {
           ServerSettings.layerTest(),
         );
         const layerService = OrchestratorMcpService.layer.pipe(
+          Layer.provide(Layer.mock(BotRoutineService.BotRoutineService)({})),
           Layer.provide(Layer.mock(BotService.BotService)({})),
           Layer.provide(
             Layer.mock(ThreadLaunchService.ThreadLaunchService)({
@@ -3571,6 +3577,7 @@ describe("OrchestratorMcpService provider resolution", () => {
       created?: Ref.Ref<ReadonlyArray<ScheduledTask>>,
     ) =>
       OrchestratorMcpService.layer.pipe(
+        Layer.provide(Layer.mock(BotRoutineService.BotRoutineService)({})),
         Layer.provide(Layer.mock(BotService.BotService)({})),
         Layer.provide(Layer.mock(ThreadLaunchService.ThreadLaunchService)({})),
         Layer.provide(
@@ -3780,6 +3787,7 @@ describe("OrchestratorMcpService provider resolution", () => {
       } = { project: existing.modelSelection },
     ) =>
       OrchestratorMcpService.layer.pipe(
+        Layer.provide(Layer.mock(BotRoutineService.BotRoutineService)({})),
         Layer.provide(Layer.mock(BotService.BotService)({})),
         Layer.provide(Layer.mock(ThreadLaunchService.ThreadLaunchService)({})),
         Layer.provide(Layer.mock(GitVcsDriver.GitVcsDriver)(git)),
@@ -4806,8 +4814,8 @@ describe("OrchestratorMcpService thread stop", () => {
 });
 
 describe("OrchestratorMcpService bots", () => {
-  // Each trade is a paid run on both sides, and nobody is watching.
-  it.effect("stops two bots from trading one request back and forth through reports", () =>
+  // Nobody is watching, so what stops a trade of words must never stop work.
+  it.effect("bots pass a request back and forth for as long as somebody gets something done", () =>
     Effect.gen(function* () {
       const masterId = BotId.make("bot:master");
       const workerId = BotId.make("bot:worker");
@@ -4816,6 +4824,8 @@ describe("OrchestratorMcpService bots", () => {
       const tasks = [
         { id: BotTaskId.make("task:1"), botId: masterId, ordinal: 1, status: "active" } as BotTask,
       ];
+      const worked = new Set<BotTaskId>();
+      let working = true;
       const layerBots = OrchestratorMcpService.layer.pipe(
         Layer.provide(
           Layer.mergeAll(
@@ -4830,16 +4840,19 @@ describe("OrchestratorMcpService bots", () => {
             Layer.mock(SecretRequests.SecretRequests)({}),
             Layer.mock(RemoteDelegation.RemoteDelegation)({}),
             Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
+            Layer.mock(BotRoutineService.BotRoutineService)({}),
             Layer.mock(BotService.BotService)({
               list: () => Effect.succeed({ bots: [bot(masterId), bot(workerId)] }),
               listTasks: ({ botId }) =>
                 Effect.succeed({
                   tasks: tasks.filter((task) => botId === undefined || task.botId === botId),
                 }),
+              didWork: (id) => Effect.succeed(worked.has(id)),
               // The worker finishes at once, so the master's next turn is the report about it.
               delegateTask: ({ targetBotId, sourceTaskId }) =>
                 Effect.sync(() => {
                   const ordinal = tasks.length + 1;
+                  tasks.push({ ...tasks.pop()!, status: "done" });
                   const task = {
                     id: BotTaskId.make(`task:${ordinal}`),
                     botId: targetBotId,
@@ -4854,6 +4867,7 @@ describe("OrchestratorMcpService bots", () => {
                     status: "active",
                     reportForTaskId: task.id,
                   } as BotTask);
+                  if (working) worked.add(task.id);
                   return { task, replayed: false };
                 }),
             }),
@@ -4876,8 +4890,13 @@ describe("OrchestratorMcpService bots", () => {
       yield* Effect.gen(function* () {
         const mcp = yield* OrchestratorMcpService.OrchestratorMcpService;
         const send = mcp.botSend(scope, { botId: workerId, prompt: "One more pass." });
-        yield* Effect.repeat(send, { times: 7 });
+        yield* Effect.repeat(send, { times: 39 });
+        working = false;
+        yield* Effect.repeat(send, { times: 19 });
         assert.strictEqual((yield* Effect.flip(send)).code, "bot_delegation_cycle");
+        // The turn that was refused can still be the one that gets on with it.
+        worked.add(tasks.at(-2)!.id);
+        yield* send;
       }).pipe(Effect.provide(layerBots));
     }),
   );
@@ -5005,6 +5024,7 @@ describe("OrchestratorMcpService bots", () => {
               Layer.mock(SecretRequests.SecretRequests)({}),
               Layer.mock(RemoteDelegation.RemoteDelegation)({}),
               Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
+              Layer.mock(BotRoutineService.BotRoutineService)({}),
               Layer.mock(BotService.BotService)({
                 list: () => Effect.succeed({ bots }),
                 listTasks: () => Effect.succeed({ tasks: [task] }),
@@ -5174,6 +5194,7 @@ describe("OrchestratorMcpService bots", () => {
             [{ approve }, before],
             [{ approve }, { delegatedByTaskId: other }],
             [{ approve }, { reportForTaskId: other }],
+            [{ approve }, { routineId: BotRoutineId.make("bot-routine:daily") }],
             [{ approve }, { kind: "review" }],
             [{ approve: BotSuggestionId.make("proposal:captains") }, {}],
           ] as const) {
@@ -5234,6 +5255,7 @@ describe("OrchestratorMcpService bots", () => {
               Layer.mock(SecretRequests.SecretRequests)({}),
               Layer.mock(RemoteDelegation.RemoteDelegation)({}),
               Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
+              Layer.mock(BotRoutineService.BotRoutineService)({}),
               Layer.mock(BotService.BotService)({
                 list: () =>
                   Effect.succeed({
@@ -5355,6 +5377,7 @@ describe("OrchestratorMcpService bots", () => {
                   Layer.mock(SecretRequests.SecretRequests)({}),
                   Layer.mock(RemoteDelegation.RemoteDelegation)({}),
                   Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
+                  Layer.mock(BotRoutineService.BotRoutineService)({}),
                   Layer.mock(BotService.BotService)({
                     list: () => Effect.succeed({ bots: [ada] }),
                     listTasks: () =>

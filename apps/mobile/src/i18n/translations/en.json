@@ -5981,8 +5981,12 @@
       }
     ]
   ],
+  "41d3ce72e843d722": "Stopped a bot's work",
+  "b27779dd27c4d890": "Tried to stop a bot's work",
   "99cadc030df0ce1d": "Suggested something to keep",
   "9e6c2bacd699433c": "Tried to suggest something to keep",
+  "bee5ffe174ab7980": "Updated the routines",
+  "248c5c584d28b549": "Tried to update the routines",
   "e0cb838355331a39": [
     [
       "count",
@@ -10242,6 +10246,20 @@
       }
     ]
   ],
+  "3844b1a22bd59e90": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Stopped a bot's work",
+        "declined": "Declined to stop a bot's work",
+        "failed": "Failed to stop a bot's work",
+        "inProgress": "Stopping a bot's work",
+        "other": "Stopping a bot's work",
+        "stopped": "Stopped before it stopped a bot's work"
+      }
+    ]
+  ],
   "89f7c6d44575ab3f": [
     [
       "status",
@@ -10253,6 +10271,34 @@
         "inProgress": "Suggesting something to keep",
         "other": "Suggesting something to keep",
         "stopped": "Stopped suggesting something to keep"
+      }
+    ]
+  ],
+  "209fe6519e409851": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Checked the routines",
+        "declined": "Declined to check the routines",
+        "failed": "Failed to check the routines",
+        "inProgress": "Checking the routines",
+        "other": "Checking the routines",
+        "stopped": "Stopped checking the routines"
+      }
+    ]
+  ],
+  "f83d4e0e61741eff": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Updated the routines",
+        "declined": "Declined to update the routines",
+        "failed": "Failed to update the routines",
+        "inProgress": "Updating the routines",
+        "other": "Updating the routines",
+        "stopped": "Stopped updating the routines"
       }
     ]
   ],
@@ -10644,8 +10690,11 @@
   "97c920e64027b2bd": "List the team's bots",
   "9ba78d7069de708f": "Hand work to a bot",
   "c06b8f2357dcddf1": "Check the bots' work",
+  "5569831f1ce0d3a5": "Stop a bot's work",
   "501efd52e1ee6a93": "Propose new bots",
   "56717b15424a50e8": "Suggest something to keep",
+  "52665a38a69a2650": "Check the routines",
+  "839544cd3e98f76a": "Update the routines",
   "b77bd7bdd63ad5e9": "Start a swarm",
   "5549d947fd0d0fac": "Post on the swarm's board",
   "2ae3aa2e2b0761c0": "Read the swarm's board",

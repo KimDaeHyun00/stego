@@ -77,6 +77,7 @@ function BotTaskRow({
   const gt = useGT();
   const messages = useMessages();
   const outcome = useBotOutcome(task, waitKind === "answer");
+  const paused = isLiveTask(task) && task.failureDetail !== null;
   const status =
     waitKind === "approval"
       ? gt`Needs approval`
@@ -84,13 +85,15 @@ function BotTaskRow({
         ? gt`Answer needed`
         : outcome !== null
           ? outcome.label
-          : task.status === "queued"
-            ? gt({ context: "bot task status" })`Queued`
-            : task.status === "planning"
-              ? gt({ context: "bot task status" })`Planning`
-              : task.status === "reviewing"
-                ? gt({ context: "bot task status" })`In review`
-                : gt({ context: "bot task status" })`Working`;
+          : paused
+            ? gt({ context: "status of a bot that goes on by itself later" })`Waiting`
+            : task.status === "queued"
+              ? gt({ context: "bot task status" })`Queued`
+              : task.status === "planning"
+                ? gt({ context: "bot task status" })`Planning`
+                : task.status === "reviewing"
+                  ? gt({ context: "bot task status" })`In review`
+                  : gt({ context: "bot task status" })`Working`;
   const at = taskTimestamp(task);
   const age = formatCompactRelativeTime(at, nowMs, messages);
   return (
@@ -114,13 +117,15 @@ function BotTaskRow({
               ? "approve"
               : waitKind === "answer"
                 ? "answer"
-                : task.status === "queued"
-                  ? "queued"
-                  : task.status === "planning"
-                    ? "writing"
-                    : task.status === "reviewing"
-                      ? "scanning"
-                      : "working"
+                : paused
+                  ? "paused"
+                  : task.status === "queued"
+                    ? "queued"
+                    : task.status === "planning"
+                      ? "writing"
+                      : task.status === "reviewing"
+                        ? "scanning"
+                        : "working"
           }
           className="mt-0.5"
         />

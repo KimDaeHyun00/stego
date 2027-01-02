@@ -1,6 +1,8 @@
 import { assert, it } from "@effect/vitest";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import {
+  BotId,
+  BotTaskId,
   DEFAULT_SERVER_SETTINGS,
   EventId,
   MessageId,
@@ -15,6 +17,7 @@ import {
   type ModelSelection,
   type OrchestrationV2AppThread,
   type OrchestrationV2DomainEvent,
+  type OrchestrationV2Run,
   type ServerProvider,
 } from "@stego-dev/contracts";
 import * as DateTime from "effect/DateTime";
@@ -74,6 +77,8 @@ const askedWhileRefused = Effect.fnUntraced(function* (input: {
   readonly pooled: boolean;
   readonly resetAfterMs: number | null;
   readonly hours: number;
+  /** A bot's task, whose dispatcher follows the work from one turn to the next. */
+  readonly forTask?: boolean;
 }) {
   yield* TestClock.setTime(START_MS);
   const store = yield* ProjectionStore.ProjectionStoreV2;
@@ -115,13 +120,17 @@ const askedWhileRefused = Effect.fnUntraced(function* (input: {
     settledAt: null,
     lastVisitedAt: null,
     deletedAt: null,
+    ...(input.forTask === true ? { botId: BotId.make("bot:refused") } : {}),
   } as OrchestrationV2AppThread;
   yield* apply({ type: "thread.created", occurredAt: createdAt, payload: thread });
 
   const refuse = Effect.fnUntraced(function* (
     selection: ModelSelection,
     messageId: string,
-    continues?: RunId,
+    continues: Pick<
+      OrchestrationV2Run,
+      "usageLimitContinuationOfRunId" | "manualContinuationOfRunId"
+    > = {},
   ) {
     asked.push(selection.instanceId);
     const startedAt = yield* DateTime.now;
@@ -157,7 +166,7 @@ const askedWhileRefused = Effect.fnUntraced(function* (input: {
         completedAt,
         checkpointId: null,
         contextHandoffId: null,
-        ...(continues === undefined ? {} : { usageLimitContinuationOfRunId: continues }),
+        ...continues,
       },
     });
     yield* apply({
@@ -235,6 +244,11 @@ const askedWhileRefused = Effect.fnUntraced(function* (input: {
             }),
           reportRpmLimit: ({ instanceId, untilMs }) => rest(instanceId, untilMs),
           reportUsageLimit: ({ instanceId, resetAtMs }) => rest(instanceId, resetAtMs),
+          restingWithRoom: Effect.map(DateTime.now, (now) =>
+            input.accounts
+              .filter((id) => (restingUntil.get(id) ?? 0) > DateTime.toEpochMillis(now))
+              .map((id) => ProviderInstanceId.make(id)),
+          ),
         }),
         Layer.mock(ProviderRegistry.ProviderRegistry)({
           getProviders: Effect.succeed(input.accounts.map(accountWithRoom)),
@@ -246,15 +260,16 @@ const askedWhileRefused = Effect.fnUntraced(function* (input: {
         Layer.mock(ThreadManagement.ThreadManagementService)({
           dispatch: (command) =>
             command.type === "message.dispatch"
-              ? refuse(
-                  command.modelSelection ?? thread.modelSelection,
-                  command.messageId,
-                  command.usageLimitContinuationOfRunId,
-                ).pipe(Effect.orDie, Effect.as({ sequence: 1, storedEvents: [] }))
+              ? refuse(command.modelSelection ?? thread.modelSelection, command.messageId, {
+                  usageLimitContinuationOfRunId: command.usageLimitContinuationOfRunId,
+                  manualContinuationOfRunId: command.manualContinuationOfRunId,
+                }).pipe(Effect.orDie, Effect.as({ sequence: 1, storedEvents: [] }))
               : Effect.die(command.type),
         }),
         Layer.mock(Orchestrator.OrchestratorV2)({
           streamDomainEvents: Stream.never,
+          getThreadEventSequence: () => Effect.succeed(0),
+          streamStoredEventsFrom: () => Stream.never,
           autoArmLimitRecovery: ({ commandId, limitRecovery }) =>
             Effect.gen(function* () {
               thread = {
@@ -288,7 +303,13 @@ const askedWhileRefused = Effect.fnUntraced(function* (input: {
   );
   yield* refuse(first, "message:first");
   yield* Effect.gen(function* () {
-    yield* UsageLimitRecoveryWorker.UsageLimitRecovery;
+    const recovery = yield* UsageLimitRecoveryWorker.UsageLimitRecovery;
+    const follow = Effect.gen(function* () {
+      const taskId = BotTaskId.make("task:refused");
+      let runId: RunId | undefined = RunId.make("run:1");
+      while (runId !== undefined) runId = yield* recovery.continuation({ threadId, runId, taskId });
+    });
+    if (input.forTask === true) yield* follow.pipe(Effect.orDie, Effect.forkChild);
     for (let minute = 0; minute < input.hours * 60; minute++) yield* TestClock.adjust("1 minute");
   }).pipe(Effect.provide(layer));
   return asked;
@@ -322,6 +343,21 @@ it.effect.each([true, false])(
       assert.sameMembers([...new Set(asked)], accounts);
       assert.lengthOf(asked, 20);
     }).pipe(Effect.provide(layerStore)),
+);
+
+it.effect("asks for a bot's task again each hour, every account once", () =>
+  Effect.gen(function* () {
+    const asked = yield* askedWhileRefused({
+      accounts,
+      pooled: true,
+      resetAfterMs: null,
+      hours: 3.5,
+      forTask: true,
+    });
+    assert.lengthOf(asked, 4 * accounts.length);
+    for (let round = 0; round < asked.length; round += accounts.length)
+      assert.sameMembers(asked.slice(round, round + accounts.length), accounts);
+  }).pipe(Effect.provide(layerStore)),
 );
 
 it.effect("keeps coming back for an allowance that resets every five hours", () =>

@@ -190,6 +190,8 @@ describe("BotLookAroundPage", () => {
       environmentId,
       input: { threadId: scanThreadId },
     });
+    await expect.element(screen.getByText("Stopping…")).toBeVisible();
+    await expect.element(cancelButton).toBeDisabled();
   });
 
   it("renders inline approval actions for pending scan approval requests", async () => {

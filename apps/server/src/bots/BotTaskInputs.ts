@@ -6,6 +6,15 @@ import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
+const BOT_TASK_MESSAGE_PREFIX = "bot-task-message:";
+
+/** The message a bot's task is sent as. Each phase and each round of a review has its own. */
+export const botTaskMessageId = (taskId: BotTaskId, suffix: string): MessageId =>
+  MessageId.make(`${BOT_TASK_MESSAGE_PREFIX}${taskId}${suffix}`);
+
+export const isBotTaskMessageId = (messageId: MessageId): boolean =>
+  messageId.startsWith(BOT_TASK_MESSAGE_PREFIX);
+
 export class BotTaskInputStoreError extends Schema.TaggedError<BotTaskInputStoreError>()(
   "BotTaskInputStoreError",
   {

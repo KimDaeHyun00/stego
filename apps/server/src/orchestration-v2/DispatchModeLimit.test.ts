@@ -6,6 +6,7 @@ import {
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
+  ProviderPoolId,
   ThreadId,
 } from "@stego-dev/contracts";
 import * as DateTime from "effect/DateTime";
@@ -13,6 +14,8 @@ import * as Effect from "effect/Effect";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as Layer from "effect/Layer";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import * as PooldClient from "../pool/PooldClient.ts";
+import * as PoolService from "../pool/PoolService.ts";
 import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
 import { DispatchModeLimit } from "./DispatchModeLimit.ts";
 import * as EventSink from "./EventSink.ts";
@@ -195,6 +198,40 @@ const raiseBehindPolicy = (threadId: ThreadId) =>
       ],
     });
   });
+
+it.layer(layerTest)("provider pool", (it) => {
+  it.effect("refuses a message while no account has room, and records nothing", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const threadId = ThreadId.make("thread:full-pool");
+      const poolId = ProviderPoolId.make("pool");
+      yield* createThread(threadId);
+      const send = (resolveInstance: PoolService.PoolService["Service"]["resolveInstance"]) =>
+        orchestrator
+          .dispatch({
+            ...sendMessage(threadId, "first"),
+            modelSelection: { instanceId, model: "gpt-5", poolId },
+          })
+          .pipe(
+            Effect.provide(
+              Layer.mock(PoolService.PoolService)({
+                resolveInstance,
+                acquireTurn: () => Effect.void,
+                resolveWhileResting: () => Effect.succeed(null),
+              }),
+            ),
+          );
+
+      const refused = yield* send(() =>
+        Effect.fail(new PooldClient.PoolExhausted({ poolId, threadId, nextAvailableAtMs: 1 })),
+      ).pipe(Effect.flip);
+      assert.equal(refused._tag, "PoolExhausted");
+
+      yield* send(() => Effect.succeed({ instanceId, reason: "policy" }));
+      assert.lengthOf((yield* orchestrator.getThreadRecords(threadId, ["runs"])).runs, 1);
+    }),
+  );
+});
 
 it.layer(layerWithCeiling)("runtime mode ceiling", (it) => {
   it.effect("refuses the user's own thread and mode changes above the ceiling", () =>

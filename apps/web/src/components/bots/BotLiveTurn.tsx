@@ -1,18 +1,25 @@
 import { useAtomValue } from "@effect/atom-react";
 import { deriveThreadActivityRun } from "@stego-dev/client-runtime/state/thread-execution";
 import { isOrchestrationV2WorkActive } from "@stego-dev/contracts";
+import { backgroundWorkHoldsCompletion } from "@stego-dev/shared/orchestrationV2PendingBackgroundWork";
 import { sentMessageFromToolItem } from "@stego-dev/shared/toolOutput";
 import type { BotTask, EnvironmentId, ScopedThreadRef } from "@stego-dev/contracts";
+import * as DateTime from "effect/DateTime";
 import { msg, part, plural, useGT, useMessages } from "gt-react";
 import { ChevronRightIcon } from "lucide-react";
 
+import { useDeadlinePassed } from "~/hooks/useDeadline";
 import type { MessageResolver } from "~/i18n/messages";
 import { tickTextContent } from "~/lib/tickTextContent";
 import { cn } from "~/lib/utils";
 import { observeVisibleAnimation } from "~/lib/visibleAnimation";
 import { deriveTimelineEntriesFromVisibleTurnItems } from "~/session-logic";
 import { isActiveRunStatus } from "~/state/bots";
-import { useQuietThreadProjection, useTimelineVisibleTurnItems } from "~/state/entities";
+import {
+  useQuietThreadProjection,
+  useQuietThreadShell,
+  useTimelineVisibleTurnItems,
+} from "~/state/entities";
 import { serverEnvironment } from "~/state/server";
 import { DotMatrix } from "../DotMatrix";
 import { claudeLimitNotice } from "../chat/claudeLimitNotice";
@@ -20,7 +27,14 @@ import type { DotMatrixMark } from "../dotMatrix.logic";
 import type { WorkEntryIconName } from "../chat/TimelineToolActivityIcon";
 import { workEntryIconName } from "../chat/TimelineWorkEntryRow.logic";
 import { formatWorkingTimerNow } from "../chat/TimelineWorkGroupRows.logic";
-import { isPlanningRun, taskHelpers, taskRuns } from "./BotConversation.logic";
+import {
+  isPlanningRun,
+  stoppedAtMs,
+  STOPPING_MAX_MS,
+  taskHelpers,
+  taskRuns,
+} from "./BotConversation.logic";
+import { useBotWaitText } from "./BotFailure";
 import { BotLiveText } from "./BotLiveText";
 import { botDoingLabel } from "./BotWorkSteps.logic";
 
@@ -58,9 +72,9 @@ export function stepMark(icon: WorkEntryIconName): DotMatrixMark {
 export type BotLiveTurn = {
   /**
    * `starting` until the words have reached the model: its engine may still have to come up.
-   * `waiting` is for the owner, unless a step says for whom.
+   * `waiting` is for the owner, unless a step says for whom. `stopping` lasts from Stop to the end.
    */
-  readonly phase: "starting" | "thinking" | "writing" | "working" | "waiting";
+  readonly phase: "starting" | "thinking" | "writing" | "working" | "waiting" | "stopping";
   readonly step: BotLiveStep | null;
   readonly textItemId: string | undefined;
   /** What the item held when its row was built; live text replaces it as it streams. */
@@ -99,6 +113,8 @@ function liveStep(row: TurnRow, resolve: MessageResolver): BotLiveStep | null {
   };
 }
 
+const TOLD_AFTER_MS = 5_000;
+
 /** What the bot is doing for this task right now, read from the task's own runs. */
 export function useBotLiveTurn(
   task: BotTask | null,
@@ -107,10 +123,12 @@ export function useBotLiveTurn(
   const gt = useGT();
   const messages = useMessages();
   const structure = useQuietThreadProjection(threadRef);
+  const shell = useQuietThreadShell(threadRef);
   const rows = useTimelineVisibleTurnItems(threadRef);
   const providers = useAtomValue(
     serverEnvironment.configValueAtom(threadRef?.environmentId ?? null),
   )?.providers;
+  const waitText = useBotWaitText(task);
   const planning = task?.status === "planning";
   // Once a plan is approved its words live on the plan card, so the reply starts from the work.
   const runs =
@@ -121,6 +139,19 @@ export function useBotLiveTurn(
             planning ||
             !isPlanningRun(run, structure.projection.runs, structure.projection.messages),
         );
+  const current = runs.at(-1);
+  // Every turn is in line for a moment before it starts.
+  const inLine = useDeadlinePassed(
+    current?.status === "queued"
+      ? DateTime.toEpochMillis(current.requestedAt) + TOLD_AFTER_MS
+      : null,
+  );
+  // A Stop is never for work that was set aside: that one is taken out of the line.
+  const stoppedAt =
+    current === undefined || structure === null || task?.status === "queued"
+      ? null
+      : stoppedAtMs(current, structure.projection.turnItems);
+  const wentOn = useDeadlinePassed(stoppedAt === null ? null : stoppedAt + STOPPING_MAX_MS);
   const runIds = new Set(runs.map((run) => run.id));
   const own = rows.filter(
     ({ item }) => item.runId !== null && runIds.has(item.runId) && item.type !== "user_message",
@@ -134,14 +165,23 @@ export function useBotLiveTurn(
     lastText?.type === "assistant_message"
       ? { textItemId: lastText.id, rowText: lastText.text, sent }
       : { textItemId: undefined, rowText: "", sent };
-  if (runs.at(-1)?.status === "waiting") return { phase: "waiting", step: null, ...reply };
-  const current = runs.at(-1);
+  if (stoppedAt !== null && !wentOn)
+    return { phase: "stopping", step: { label: gt`Stopping…`, mark: "stopped" }, ...reply };
+  if (waitText !== null)
+    return { phase: "waiting", step: { label: waitText, mark: "paused" }, ...reply };
+  if (inLine)
+    return {
+      phase: "waiting",
+      step: { label: gt`Waiting for my turn`, mark: "queued" },
+      ...reply,
+    };
+  if (current?.status === "waiting") return { phase: "waiting", step: null, ...reply };
   if (current?.status === "running" && last?.item.runId === current.id) {
     const label = claudeLimitNotice(last.item);
     if (label) return { phase: "waiting", step: { label, mark: "paused" }, ...reply };
   }
   const helping =
-    task === null || structure === null || isActiveRunStatus(runs.at(-1)?.status)
+    task === null || structure === null || isActiveRunStatus(current?.status)
       ? 0
       : taskHelpers(structure.projection, task.id).filter((helper) =>
           isOrchestrationV2WorkActive(helper.status),
@@ -156,9 +196,17 @@ export function useBotLiveTurn(
     )}`;
     return { phase: "waiting", step: { label, mark: "team" }, ...reply };
   }
+  // The shell lists what a turn left running only while no other turn runs.
+  if (backgroundWorkHoldsCompletion(shell?.pendingBackgroundTasks ?? []))
+    return {
+      phase: "waiting",
+      step: { label: gt`Waiting for something in the background`, mark: "paused" },
+      ...reply,
+    };
   // A finished message stays "writing" until something follows it or the turn settles, so the end
   // of a reply never flashes a thinking line.
-  if (last?.item.type === "assistant_message") return { phase: "writing", step: null, ...reply };
+  if (last?.item.type === "assistant_message" && last.item.runId === current?.id)
+    return { phase: "writing", step: null, ...reply };
   // Stego readies the workspace itself. Once that step is through, the engine still has to come up.
   const unanswered =
     last === undefined || (last.item.providerTurnId === null && last.item.status !== "running");
@@ -179,8 +227,6 @@ export function useBotLiveTurn(
   return { phase: step === null ? "thinking" : "working", step, ...reply };
 }
 
-const ELAPSED_VISIBLE_AFTER_MS = 5_000;
-
 export function WorkElapsed({
   startedAt,
   environmentId,
@@ -196,7 +242,7 @@ export function WorkElapsed({
       aria-hidden={inButton || undefined}
       ref={tickTextContent(
         (nowMs) =>
-          nowMs - Date.parse(startedAt) < ELAPSED_VISIBLE_AFTER_MS
+          nowMs - Date.parse(startedAt) < TOLD_AFTER_MS
             ? ""
             : formatWorkingTimerNow(startedAt, environmentId),
         true,
@@ -248,7 +294,8 @@ export function BotLiveActivity({
       <span key={label} className="min-w-0 truncate motion-safe:animate-label-in">
         {live.phase === "waiting" ? label : <BotLiveText className="truncate">{label}</BotLiveText>}
       </span>
-      {startedAt === null ? null : (
+      {/* The time of the whole work would read as how long stopping it takes. */}
+      {startedAt === null || live.phase === "stopping" ? null : (
         <WorkElapsed
           startedAt={startedAt}
           environmentId={environmentId}

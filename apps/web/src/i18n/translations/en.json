@@ -1384,8 +1384,12 @@
       }
     ]
   ],
+  "41d3ce72e843d722": "Stopped a bot's work",
+  "b27779dd27c4d890": "Tried to stop a bot's work",
   "99cadc030df0ce1d": "Suggested something to keep",
   "9e6c2bacd699433c": "Tried to suggest something to keep",
+  "bee5ffe174ab7980": "Updated the routines",
+  "248c5c584d28b549": "Tried to update the routines",
   "e0cb838355331a39": [
     [
       "count",
@@ -5687,6 +5691,20 @@
       }
     ]
   ],
+  "3844b1a22bd59e90": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Stopped a bot's work",
+        "declined": "Declined to stop a bot's work",
+        "failed": "Failed to stop a bot's work",
+        "inProgress": "Stopping a bot's work",
+        "other": "Stopping a bot's work",
+        "stopped": "Stopped before it stopped a bot's work"
+      }
+    ]
+  ],
   "89f7c6d44575ab3f": [
     [
       "status",
@@ -5698,6 +5716,34 @@
         "inProgress": "Suggesting something to keep",
         "other": "Suggesting something to keep",
         "stopped": "Stopped suggesting something to keep"
+      }
+    ]
+  ],
+  "209fe6519e409851": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Checked the routines",
+        "declined": "Declined to check the routines",
+        "failed": "Failed to check the routines",
+        "inProgress": "Checking the routines",
+        "other": "Checking the routines",
+        "stopped": "Stopped checking the routines"
+      }
+    ]
+  ],
+  "f83d4e0e61741eff": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Updated the routines",
+        "declined": "Declined to update the routines",
+        "failed": "Failed to update the routines",
+        "inProgress": "Updating the routines",
+        "other": "Updating the routines",
+        "stopped": "Stopped updating the routines"
       }
     ]
   ],
@@ -6109,8 +6155,11 @@
   "97c920e64027b2bd": "List the team's bots",
   "9ba78d7069de708f": "Hand work to a bot",
   "c06b8f2357dcddf1": "Check the bots' work",
+  "5569831f1ce0d3a5": "Stop a bot's work",
   "501efd52e1ee6a93": "Propose new bots",
   "56717b15424a50e8": "Suggest something to keep",
+  "52665a38a69a2650": "Check the routines",
+  "839544cd3e98f76a": "Update the routines",
   "b77bd7bdd63ad5e9": "Start a swarm",
   "5549d947fd0d0fac": "Post on the swarm's board",
   "2ae3aa2e2b0761c0": "Read the swarm's board",
@@ -8364,6 +8413,7 @@
     ]
   ],
   "a23adc330fb9a3a3": "Show less",
+  "eee55f379809f92f": "Other projects",
   "fe5f1534c99e4ced": "Needs you",
   "1c8202dc72ed807c": "Pinned",
   "3b9253caa570fffe": "Active",
@@ -9680,6 +9730,9 @@
   "d443381056a9f613": "Leads all your projects, so you only talk to one bot.",
   "420628fd6f57c528": "Org chart",
   "03919bf9cf3b76b9": "Drag a card onto another one to move a bot, or right-click it.",
+  "5e86ed2338772555": "Routines",
+  "25058ad50d935408": "Routine",
+  "ce20acdd29418dee": ["Open the routine ", ["name"]],
   "7fac62d6ff31a6b3": [
     ["host"],
     " is not signed in, so this bot can't read pull requests or issues yet."
@@ -9745,6 +9798,7 @@
   "fa68bbc238232ff1": "Verified",
   "afe1e5380caf8989": "Archived",
   "a53bfce15a9e9bdd": "Stuck",
+  "7ef1eaf153f48b3e": "Waiting",
   "852726cb2574da2f": "Could not change the bot character.",
   "79fa492278c626a5": "History",
   "b2ee4206eda4da66": "Toggle right panel",
@@ -9795,6 +9849,7 @@
   "3efe9450d1a16066": "Could not start a fresh context.",
   "e594d05ee1506071": "Started a fresh context",
   "a7a269be80880e5b": ["The next message to ", ["bot"], " will open a clean thread."],
+  "72c34410e07595b7": "Could not run the routine.",
   "967379e24f7b176b": "Turn on Workflows to use Swarm",
   "0b92c30299789863": "Swarms run on Stego's background workflow engine to plan tasks, run multiple agents in parallel, and resume across steps. It is currently off for this server.",
   "c163e3cd422163ee": "Swarms run on Stego's background workflow engine to plan tasks, run multiple agents in parallel, and resume across steps. Turn it on in Settings → Labs → Workflows.",
@@ -9837,6 +9892,11 @@
   "670d029ec64ebfe1": "Google wants you to verify your account before I can go on.",
   "a88a8bd4dee7112b": "This couldn't be started the way it is set up.",
   "b84a2ba3409d741d": "My AI service ran into a problem, so this isn't finished.",
+  "7013e04bced15ce1": "Waiting for my turn",
+  "95eaad5a6a1d034a": ["I'm waiting until ", ["time"], ", then I'll go on"],
+  "a1dd183ccbfee6dc": "Something got in the way. I'll try again by myself",
+  "64b0c37c680044f2": "Out of usage. I'll go on as soon as there is room",
+  "b00622e394091cb0": ["Out of usage. I'll go on by ", ["time"]],
   "b355b1bd2946be09": "Open work rules",
   "91aadfc843c600de": "Verify Google account",
   "95a4d75880de9b1c": "Could not read the bot's files",
@@ -9963,6 +10023,7 @@
   "a678242327c2fafc": "Discard edits",
   "e04df0aa4c7bceef": "Don't save",
   "843f4220ea4a9a02": "Working on parts at the same time",
+  "5274e0fdc6fa45c5": "Stopping…",
   "98688e2516f72397": [
     [
       "count",
@@ -9973,6 +10034,7 @@
       }
     ]
   ],
+  "dae119349d6af01d": "Waiting for something in the background",
   "cd593be2ebe7f3b3": "Writing a plan",
   "0eb5c38a1e9afea6": "Writing",
   "254cca2ba9f9dc24": "Getting started",
@@ -10021,6 +10083,7 @@
   "739debb4259fc9eb": "The swarm could not reach its goal",
   "7f4a79c46b57db5f": "The swarm failed",
   "44a96680e3ec8bc2": "Open the swarm",
+  "0ba42000e4014da5": "Failed",
   "b349f7ebe462c779": "Cancelled",
   "c2497530ef5689c3": "Stopped",
   "e56127b3b3891df6": "Failed",
@@ -10034,15 +10097,28 @@
   "895a4f59927030b2": "Goes out once the server is back",
   "2cb70c8709566f23": "Sending…",
   "ecf8bfd2a92ab47b": ["Open ", ["name"], "'s work this was assigned from"],
+  "539e69bdd946468b": ["Added by ", ["name"]],
   "70c855b430484fa6": ["Assigned by ", ["name"]],
   "521527791938d629": ["Open ", ["name"], "'s work this report covers"],
+  "1590e5ce30ee5843": "is still at it",
   "3fe2e4c4a341b146": "has a question",
   "cb771e47a2250859": "reported back",
   "2b1b5d3c78bb0c35": ["reported back · ", ["outcome"]],
   "8f436a77985ef204": "Send this as work",
   "fc4524549a538381": "Cancelled before it was read",
+  "73295420fefde3aa": ["Cancelled by ", ["bot"], " before it was read"],
   "c354d7744802ebf6": "Your answer",
   "4677cb8c2a2aced8": "Task",
+  "c6758fd83c413a3b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Show ", ["count"], " more report"],
+        "other": ["Show ", ["count"], " more reports"]
+      }
+    ]
+  ],
   "bba3b5fbc160c0b6": "Edit",
   "51f10dd23308909e": "Remove",
   "2745d9d92eb03522": "A teammate reported back",
@@ -10094,6 +10170,7 @@
       }
     ]
   ],
+  "6b460e51bb5ef11d": "Stop all",
   "ace3070cbeb32e31": "Show fewer",
   "8993a70f71458fe6": "Make your own",
   "cb2c2ca7b5b67fdf": "Teams",
@@ -10210,7 +10287,6 @@
   "dcb200a3781ed48b": "Active",
   "4f7ea0cbd22eaf0e": "Could not save the routine.",
   "bf501e8ad682bae4": "Could not delete the routine.",
-  "72c34410e07595b7": "Could not run the routine.",
   "55cc028bbade2a8f": "Queued a run",
   "c822644918042b5b": ["The instruction is in ", ["_gt_1"], "'s queue."],
   "3bb6704f3e6b6dd8": "Describe what this bot should do.",
@@ -10234,8 +10310,8 @@
   "21d0ab2cb7685f9c": "Not now",
   "9907874ad7c7f7d3": "Last run did not start",
   "ee29435a561b86a5": "Not scheduled",
-  "0d72d0f07308f553": ["Enable ", ["_gt_1"]],
   "709d86689f6886fc": "Could not update the routine.",
+  "0d72d0f07308f553": ["Enable ", ["_gt_1"]],
   "ae333e1e6cdaba34": "Loading routines",
   "a8b3010ad8e3d3a9": [
     ["bot"],
@@ -10249,7 +10325,6 @@
   "ee3624f690dee81b": "Run now",
   "4d1c5bb2b01074f8": "Pause",
   "cce906b01b3a034a": "Resume",
-  "5e86ed2338772555": "Routines",
   "099d460c132df3c5": "Paused",
   "00d12a9379981adc": "Finished",
   "c88f30b05c0106f7": "Who should do it?",
@@ -10353,7 +10428,6 @@
   "967cea1fd0c5a715": "Back to the bot",
   "f1107fe9eba31cbb": "Needs approval",
   "20f2bf651ad24bbe": "Answer needed",
-  "0ba42000e4014da5": "Failed",
   "708d0df0c2804cfb": "Idle",
   "4ba63730cfe328e8": "Master",
   "c025b509367cc6ac": "Captain",
@@ -10565,10 +10639,20 @@
   "0a09fa91f92ea690": "Assign a task",
   "4947bd44227df6c6": "Choose the bot to assign",
   "0d32f864cd7198a1": "Swarms at work",
-  "5274e0fdc6fa45c5": "Stopping…",
   "e835c90c66c7e33e": "Stop this work",
+  "5a9a91f2d8c5171d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Stop this work and what ", ["count"], " other bot does for it"],
+        "other": ["Stop this work and what ", ["count"], " other bots do for it"]
+      }
+    ]
+  ],
   "7e4867affdc5944d": "Being checked by a fresh reviewer.",
   "f806b574afe23782": "This wasn't finished.",
+  "fdf8e102b24024aa": ["Stopped by ", ["bot"]],
   "70271664adc1453d": "Finished without anything to add.",
   "64718c51cac41363": "View work",
   "4dfe32ac16cb370e": "Finished, but it isn't clear whether the result was checked.",
@@ -10890,7 +10974,6 @@
   "5ab6871c01dee1db": "Type your own answer, or leave this blank to use the selected option",
   "dda50387fe076103": "Choose a project above to start a thread",
   "94722bcbd8fb621e": "Enable a provider in Settings to send a message",
-  "aa043d5d3cbc027c": "Use suggested prompt",
   "1729510a38d64340": "Live transcription",
   "f8f53a7be3e36bb7": [
     "Switch to",
@@ -11894,6 +11977,7 @@
   "bfec903268f98568": "failed",
   "f89100d54ae622a7": "cancelled",
   "80c1884a08d542b2": "interrupted",
+  "2f8dfff0499404a7": "Use suggested reply",
   "a004925201ea5f96": ["Terminal excerpt, ", ["label"]],
   "f983c86e40757526": ["Line ", ["lineStart"]],
   "5ab46cb99970414f": "Captured terminal output",
@@ -19192,8 +19276,6 @@
   "aa563a3e67781f17": "Reset empty check history limit to default",
   "cc8ba418826c62db": "Empty check history limit",
   "bb45f1f3e73b1a88": "Mixed",
-  "f3b0b93f97762fce": "Suggest a follow-up message in the input box after Claude or Codex replies. Press Tab to use it. Uses one cached request per suggestion (needs Codex 0.165+; Claude updates on restart).",
-  "ab8c13ed56c1c28b": "Suggest next prompt",
   "87a95a22006fcdc9": "Let Stego handle sign-in for HTTP MCP tools so credentials stay out of agent config files. Tools signed in elsewhere sign in again here; open threads update on restart.",
   "889c35cc22f62748": "MCP gateway",
   "a9a30551ce8c448f": "Simlock device hosts",
@@ -21470,6 +21552,9 @@
   "2853fd05d87932f7": "For thread titles and other generated text. Source control has its own setting. Text generators from Providers also appear here.",
   "539e8eba01e1978b": "Reset text generation model to default",
   "05747a6c1e5a21d8": "Text generation model not saved",
+  "a595e7fe47d7490a": "An empty message box shows a reply you may want to send, in threads and to bots. Tab fills it in. Each one is a small request to the text generation model.",
+  "d5e0db88d725316b": "Reset suggested replies to default",
+  "a02a92c1ef18d378": "Suggested replies",
   "cd3bbca43f9ed096": "The selected targets use different streaming modes.",
   "8875da1dd20012e8": "Reset response streaming to default",
   "474db3fce8eb73f9": "Updates",
@@ -21786,7 +21871,6 @@
   "5100b41c18d510a4": "beta link another machine vps peer agents work there delegate",
   "250a9fc4b7e8bbda": "beta workflow durable runs automation steps schedule webhook folder",
   "a212c047d47e6738": "workflow history retention delete old skipped runs empty checks webhook",
-  "7e4e0b984dd8e00d": "beta tab autocomplete predict next message claude codex ghost text",
   "68cb5aca87d53d1d": "beta mcp server gateway sign in oauth token claude codex connector proxy",
   "6c09c8eca7fa5da8": "Simlock device hosts (alpha)",
   "f64cfb78d6194173": "beta alpha simlock callstack simulator emulator ios android pool lease gateway",
@@ -21862,6 +21946,7 @@
   "d5a157cc8a5c372f": "confirmation desktop app exit direct hold double click press twice",
   "bed4704b95c0dafd": "image generation picture photo illustration draw chatgpt codex nano banana gemini google antigravity",
   "2446344cc0192553": "generated thread titles source control content default provider",
+  "8bd9004a881fccbc": "suggest next prompt message answer tab autocomplete predict ghost text bot",
   "d503b7b5c884e329": "generated thread titles prompt custom style naming rename regenerate",
   "4a586e2689f2d497": "about check for updates download install upgrade release",
   "44d8a71d6a8af6ff": "release channel stable latest nightly prerelease",

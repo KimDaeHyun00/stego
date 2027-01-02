@@ -246,6 +246,11 @@ function selectOpenCodeRuntimeTextGeneration(
         v1: v1.generateWorkNotes(input),
         v2: v2.generateWorkNotes(input),
       }),
+    generateSuggestedReply: (input) =>
+      byOpenCodeRuntime(resolve, {
+        v1: v1.generateSuggestedReply(input),
+        v2: v2.generateSuggestedReply(input),
+      }),
   };
 }
 

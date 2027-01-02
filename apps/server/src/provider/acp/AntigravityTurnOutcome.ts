@@ -234,7 +234,8 @@ function turnFailure(
       makeProviderFailure({
         class: "usage_limit",
         message: "You have reached your Antigravity quota for this period.",
-        code: apiError?.[3] ?? "QUOTA_EXHAUSTED",
+        // The status RESOURCE_EXHAUSTED also covers limits that pass in a minute.
+        code: "QUOTA_EXHAUSTED",
         retryable: true,
         resetAt: resetAtFrom(text, now) ?? null,
       }),

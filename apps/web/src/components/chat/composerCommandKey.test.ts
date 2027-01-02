@@ -64,8 +64,8 @@ function setup(prompt: string, composerRichTextEnabled: boolean) {
     readComposerSnapshot: () => ({ value: prompt }),
     applyPromptReplacement,
     submitComposer,
-    promptSuggestion: null,
-    dismissPromptSuggestion: vi.fn(),
+    suggestedReply: null,
+    dismissSuggestedReply: vi.fn(),
   };
   return {
     input,
@@ -79,10 +79,10 @@ function keyEvent(key: string, shiftKey: boolean) {
   return { key, shiftKey, ctrlKey: false, metaKey: false, altKey: false } as KeyboardEvent;
 }
 
-describe.each([false, true])("prompt suggestion keys (rich text: %s)", (richText) => {
-  it.each(["Tab", "ArrowRight"])("accepts the suggestion with plain %s", (key) => {
+describe.each([false, true])("suggested reply keys (rich text: %s)", (richText) => {
+  it.each(["Tab", "ArrowRight"])("accepts the reply with plain %s", (key) => {
     const { input, applyPromptReplacement, submitComposer } = setup("", richText);
-    const onKey = composerCommandKeyHandler({ ...input, promptSuggestion: "Run the checks" });
+    const onKey = composerCommandKeyHandler({ ...input, suggestedReply: "Run the checks" });
 
     expect(onKey(key, keyEvent(key, false))).toBe(true);
     expect(applyPromptReplacement).toHaveBeenCalledWith(0, 0, "Run the checks");
@@ -91,7 +91,7 @@ describe.each([false, true])("prompt suggestion keys (rich text: %s)", (richText
 
   it("leaves right arrow navigation and composition to the editor", () => {
     const { input, applyPromptReplacement } = setup("", richText);
-    const onKey = composerCommandKeyHandler({ ...input, promptSuggestion: "Run the checks" });
+    const onKey = composerCommandKeyHandler({ ...input, suggestedReply: "Run the checks" });
     for (const modifier of ["shiftKey", "ctrlKey", "altKey", "metaKey", "isComposing"]) {
       expect(onKey("ArrowRight", { ...keyEvent("ArrowRight", false), [modifier]: true })).toBe(
         false,
@@ -102,7 +102,7 @@ describe.each([false, true])("prompt suggestion keys (rich text: %s)", (richText
     expect(applyPromptReplacement).not.toHaveBeenCalled();
 
     for (const overrides of [
-      { promptSuggestion: null },
+      { suggestedReply: null },
       { promptRef: { current: "my draft" } },
       {
         resolveActiveComposerTrigger: () => ({
@@ -112,7 +112,7 @@ describe.each([false, true])("prompt suggestion keys (rich text: %s)", (richText
     ]) {
       const guarded = composerCommandKeyHandler({
         ...input,
-        promptSuggestion: "Run the checks",
+        suggestedReply: "Run the checks",
         ...overrides,
       });
       expect(guarded("ArrowRight", keyEvent("ArrowRight", false))).toBe(false);

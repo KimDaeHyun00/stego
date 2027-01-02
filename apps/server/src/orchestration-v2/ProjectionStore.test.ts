@@ -8770,23 +8770,26 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         status: "failed" as const,
         completedAt: DateTime.add(now, { seconds: 1 }),
       };
-      yield* store.apply({
-        id: EventId.make("event:limit-shell:switched"),
-        type: "run.created",
-        threadId,
-        runId: switched.id,
-        driver,
-        providerInstanceId: switched.providerInstanceId,
-        occurredAt: now,
-        payload: switched,
+      const applyRefused = Effect.fnUntraced(function* (run: typeof original) {
+        yield* store.apply({
+          id: EventId.make(`event:${run.id}`),
+          type: "run.created",
+          threadId,
+          runId: run.id,
+          driver,
+          providerInstanceId: run.providerInstanceId,
+          occurredAt: now,
+          payload: run,
+        });
+        yield* store.apply({
+          id: EventId.make(`event:${run.id}:error`),
+          type: "turn-item.updated",
+          threadId,
+          occurredAt: now,
+          payload: { ...limitItem, id: TurnItemId.make(`${run.id}:error`), runId: run.id },
+        });
       });
-      yield* store.apply({
-        id: EventId.make("event:limit-shell:switched-error"),
-        type: "turn-item.updated",
-        threadId,
-        occurredAt: now,
-        payload: { ...limitItem, id: TurnItemId.make("switched:error"), runId: switched.id },
-      });
+      yield* applyRefused(switched);
       const afterSwitch = yield* store.getLimitRecoveryCandidates({
         now,
         autoResume: true,
@@ -8803,7 +8806,26 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         snooze: false,
       });
       assert.isUndefined(afterReset.find((row) => row.id === threadId)!.previousFailoverInstances);
-      yield* sql`DELETE FROM orchestration_v2_projection_runs WHERE run_id = ${switched.id}`;
+      // So it can once it was asked again, and the work is still what it began with.
+      const askedAgain = {
+        ...switched,
+        id: RunId.make("run:limit-shell:asked-again"),
+        ordinal: original.ordinal + 2,
+        userMessageId: MessageId.make("limit-retry:fixture"),
+        usageLimitContinuationOfRunId: undefined,
+        manualContinuationOfRunId: switched.id,
+      };
+      yield* applyRefused(askedAgain);
+      const again = (yield* store.getLimitRecoveryCandidates({
+        now,
+        autoResume: true,
+        snooze: false,
+      })).find((row) => row.id === threadId);
+      assert.equal(again?.latestRunId, askedAgain.id);
+      assert.isUndefined(again?.previousFailoverInstances);
+      assert.equal(again?.workMessageId, original.userMessageId);
+      yield* sql`DELETE FROM orchestration_v2_projection_runs
+        WHERE run_id IN (${switched.id}, ${askedAgain.id})`;
       const [originalRow] = yield* sql<{
         payload_json: string;
       }>`SELECT payload_json FROM orchestration_v2_projection_threads WHERE thread_id = ${threadId}`;

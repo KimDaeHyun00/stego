@@ -16,6 +16,7 @@ import {
   serializeComposerFileLink,
 } from "@stego-dev/shared/composerTrigger";
 import { inheritedModelSelection } from "@stego-dev/shared/projectSettings";
+import { stopWord } from "@stego-dev/shared/stopWord";
 import {
   isNativeBotCommand,
   opensWithProviderCommand,
@@ -89,6 +90,8 @@ import { matchComposerModelItems } from "../chat/composerModelMentions";
 import { ComposerPrimaryActions } from "../chat/ComposerPrimaryActions";
 import { ComposerSurface, composerMainSurfaceClassName } from "../chat/ComposerSurface";
 import { searchSlashCommandItems } from "../chat/composerSlashCommandSearch";
+import { SuggestedReplyHint } from "../chat/SuggestedReplyHint";
+import { suggestedReplyToAccept, useSuggestedReply } from "../chat/useSuggestedReply";
 import {
   HARNESS_SLASH_COMMANDS,
   expandHarnessSlashCommand,
@@ -134,6 +137,7 @@ export function BotComposer({
   draftOwner,
   defaultKind = "chat",
   opensWork = true,
+  answeredTask = null,
   environmentId,
   cwd,
   disabled,
@@ -162,6 +166,8 @@ export function BotComposer({
   readonly defaultKind?: "chat" | "task";
   /** Whether the bot has nothing before this message that could say what it means. */
   readonly opensWork?: boolean;
+  /** The task whose answer waits for the owner, so that an empty box can offer a reply to it. */
+  readonly answeredTask?: BotTask | null;
   readonly environmentId: EnvironmentId;
   readonly cwd: string | null;
   readonly disabled: boolean;
@@ -558,6 +564,37 @@ export function BotComposer({
   });
   const speech = { ...speechInput, shortcutLabel };
 
+  // Bots other than the leader keep talk and work apart, so only one side knows the answer. What
+  // they ask about work is settled by a reply, never by more work.
+  const repliesToAnswer =
+    answeredTask !== null &&
+    (replyTo !== null
+      ? replyTo.id === answeredTask.id
+      : bot.role === "chief" ||
+        (kind === answeredTask.kind &&
+          (kind === "chat" || answeredTask.outcome !== "needs_input")));
+  const showsSuggestedReply =
+    repliesToAnswer &&
+    draft.text === "" &&
+    draft.attachments.length === 0 &&
+    !draft.preparing &&
+    !locked &&
+    !isSwarmMode &&
+    !speech.freezesEditor &&
+    runningTask === null;
+  const { suggestion: suggestedReply, dismiss: dismissSuggestedReply } = useSuggestedReply(
+    environmentId,
+    showsSuggestedReply ? { botId: bot.id, taskId: answeredTask.id } : null,
+  );
+  /** Fills the offered reply in, where the owner can still change it before it is sent. */
+  const acceptSuggestedReply = (): boolean => {
+    const accepted = suggestedReplyToAccept(suggestedReply, getBotDraft(draftKey).text);
+    if (accepted === null) return false;
+    applyReplacement(0, 0, accepted);
+    requestAnimationFrame(() => editorRef.current?.focusAtEnd());
+    return true;
+  };
+
   const performSend = useStableCallback(async (textOverride?: string) => {
     const key = draftKey;
     const snapshot = getBotDraft(key);
@@ -625,8 +662,16 @@ export function BotComposer({
       return;
     }
     const asked = replyTo === null ? /^\/stg(task|chat)(?!\S)\s*/i.exec(rawPrompt) : null;
-    const sentKind = asked === null ? kind : asked[1]?.toLowerCase() === "task" ? "task" : "chat";
     const text = rawPrompt.slice(asked?.[0].length ?? 0);
+    const sentKind =
+      // The server ends the work at hand for it, and the bot says what has stopped.
+      replyTo === null && stopWord(text) !== undefined
+        ? "chat"
+        : asked === null
+          ? kind
+          : asked[1]?.toLowerCase() === "task"
+            ? "task"
+            : "chat";
     if (text === "") {
       patchBotDraft(key, { text: "", cursor: 0 });
       switchMode(sentKind);
@@ -747,8 +792,9 @@ export function BotComposer({
     const menuIsActive = menuOpen && menuItems.length > 0;
     if (key === "Escape") {
       if (!menuOpen) {
-        if (sendCheck.held === null) return false;
-        sendCheck.release();
+        if (sendCheck.held !== null) sendCheck.release();
+        else if (suggestedReply !== null) dismissSuggestedReply();
+        else return false;
         return true;
       }
       setTrigger(null);
@@ -768,6 +814,17 @@ export function BotComposer({
         onSelectItem(activeItem);
         return true;
       }
+    }
+    if (
+      (key === "Tab" || key === "ArrowRight") &&
+      !menuOpen &&
+      !event.shiftKey &&
+      !event.altKey &&
+      !event.metaKey &&
+      !event.ctrlKey &&
+      acceptSuggestedReply()
+    ) {
+      return true;
     }
     // A file search still in flight must not become an accidental send.
     if (key === "Enter" && pathTriggerActive && workspaceEntries.isPending) return true;
@@ -968,7 +1025,15 @@ export function BotComposer({
                     contextRecords={EMPTY_COMPOSER_CONTEXT_RECORDS}
                     skills={[]}
                     disabled={locked || speech.freezesEditor}
-                    placeholder={placeholder}
+                    placeholder={suggestedReply ?? placeholder}
+                    placeholderSuffix={
+                      suggestedReply === null ? undefined : (
+                        <SuggestedReplyHint
+                          focusEditor={() => editorRef.current?.focusAtEnd()}
+                          onAccept={acceptSuggestedReply}
+                        />
+                      )
+                    }
                     ariaLabel={placeholder}
                     suggestionListId={menuOpen ? listId : undefined}
                     activeSuggestionId={
