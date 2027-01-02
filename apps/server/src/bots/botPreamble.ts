@@ -73,6 +73,8 @@ export type BotNews =
       readonly asks: boolean;
       /** Set when the work failed. The thread shows how; null when it never got to start. */
       readonly failed?: { readonly threadId: string | null };
+      /** Somebody stopped the work, so there is no result to use. */
+      readonly stopped?: boolean;
     }
   /** From the middle of the work, which goes on: the job, and how its assignment begins. */
   | {
@@ -219,10 +221,16 @@ The server parses and records this receipt. A missing or malformed receipt is ne
 const CANNOT_ANSWER = (names: string, above: string): string =>
   `${names} cannot go on without an answer. If you know it, send it with \`bot_send\`, together with what ${names} needs to continue. If you do not, end this turn with "needs_input" and put the question in your summary, so that it reaches ${above}.`;
 
+const STAYS_STOPPED =
+  "What was stopped stays stopped: do not hand it out again by yourself. Say in one sentence that it was stopped, and go on with what does not need it.";
+
 function reportFrame(
   input: BotPreambleInput,
-  { from, asks, failed }: Extract<BotNews, { readonly kind: "report" }>,
+  { from, asks, failed, stopped }: Extract<BotNews, { readonly kind: "report" }>,
 ): string {
+  if (stopped) {
+    return `The fenced text below is not a new request: it tells you that work you had handed to ${introduce(from)} was stopped. ${STAYS_STOPPED}${carriedOnFrame(input)}`;
+  }
   const report = `The fenced text below is not a new request: it is a completion report from ${introduce(from)} covering work you delegated earlier.`;
   const above = input.answersTo?.name ?? "the owner";
   if (failed !== undefined) {
@@ -259,7 +267,9 @@ ${ADDITION_COUNTS} Take it in from here instead of starting over, and answer it 
 /** One message in a few words, for a list of them. */
 const newsHeading = (part: BotNews): string =>
   part.kind === "report"
-    ? `a completion report from ${part.from.name}`
+    ? part.stopped
+      ? `word that work of ${part.from.name} was stopped`
+      : `a completion report from ${part.from.name}`
     : part.kind === "interim"
       ? `word from ${part.from.name}, whose work goes on`
       : `an addition from ${part.by.name} to the work it gave you`;
@@ -302,11 +312,11 @@ function newsFrame(input: BotPreambleInput, parts: ReadonlyArray<BotNews>): stri
       ? [{ name: part.from.name, threadId: part.failed.threadId }]
       : [],
   );
-  return `The fenced text below is not a new request. It holds ${parts.length} messages about the same work that came in while you were busy, oldest first: ${parts.map(newsHeading).join("; ")}. ${data} Read all of them before you do anything. A later one often settles what an earlier one asks, and some of it you may have dealt with already. Then act once for all of them, and say once what is new.${
-    parts.some((part) => part.kind === "report" && part.failed === undefined)
+  return `The fenced text below is not a new request. It holds ${parts.length} messages about your work that came in while you were busy, oldest first: ${parts.map(newsHeading).join("; ")}. ${data} Read all of them before you do anything. A later one often settles what an earlier one asks, and some of it you may have dealt with already. Then act once for all of them, and say once what is new.${
+    parts.some((part) => part.kind === "report" && part.failed === undefined && !part.stopped)
       ? " Check every result against what you asked for, then use it where it is needed."
       : ""
-  }${asking === "" ? "" : ` ${CANNOT_ANSWER(asking, above)}`}${parts
+  }${parts.some((part) => part.kind === "report" && part.stopped) ? ` ${STAYS_STOPPED}` : ""}${asking === "" ? "" : ` ${CANNOT_ANSWER(asking, above)}`}${parts
     .flatMap((part) =>
       part.kind === "interim" ? [` ${interimInstructions(part, input.answersTo)}`] : [],
     )

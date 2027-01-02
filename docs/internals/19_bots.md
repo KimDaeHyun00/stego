@@ -54,6 +54,9 @@ gone stale by the time its turn comes, while new work stands behind all of them.
   job along (`jobOf` in [`botWork.ts`](../../packages/shared/src/botWork.ts)): reports, word from the
   middle, and additions. They end as `done` with `joined_task_id`, have no turn of their own, and count
   nowhere as one. Every query for the last turn of a job has to leave them out.
+- The master also takes along every report on work that was stopped, whichever request it was for. Its
+  owner often stops many jobs at once and would hear of each in a turn of its own. A captain does not,
+  because each of its assignments owes the bot above a report.
 - Only the first start of a turn takes others along. What a turn was told is stored by its message id
   and the first write wins, so nothing that joins a later try would be read.
 - Clients get them apart from the tasks (`setJoinedApart` in the client runtime), because every list of
@@ -115,7 +118,8 @@ the task's own turn, which it gets when that turn never began or was rolled back
   task ends as failed once no helper is at work.
 - Nobody watches a bot's queue. Its message can be held there by a restart or a turn that failed, so each
   slice of `waitForTerminalRun` starts it once the thread is idle. Stop cancels it instead of holding it
-  (`holdStoppedThread`), because its task is over by then.
+  (`holdStoppedThread`), because its task is over by then. Servers before v0.20.0 held it, so the slice
+  cancels what somebody had stopped since it was asked for.
 - A helper's thread carries the `botId` of the bot that started it, but moves in the sweep like any other
   delegate. A helper that goes on hours later wakes the bot outside any task, and what the bot answers
   then does not show in its chat.

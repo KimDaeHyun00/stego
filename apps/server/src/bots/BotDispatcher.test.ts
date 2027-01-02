@@ -408,7 +408,12 @@ function makeTestLayer(input: {
         if (waits === 1 && input.queueCommands !== undefined)
           return Effect.succeed({
             ...waited,
-            run: { ...waited.run, status: "queued", startedAt: null },
+            run: {
+              ...waited.run,
+              status: "queued",
+              requestedAt: turnStartedAt,
+              startedAt: null,
+            },
             timedOut: true,
           } as never);
         if (newest !== undefined && waits === 1)
@@ -2511,12 +2516,13 @@ it.effect.each(["completed", "running"] as const)(
 // Nobody looks at a bot's queue. A task's message once waited there for almost six hours.
 it.effect.each([
   ["is sent once nothing else runs", [], ["queued-run.start", "done", null]],
+  ["goes with its task once its owner stopped it", [], ["queued-run.cancel", "cancelled", null]],
   [
     "goes with its task when the turn before it stopped at a usage limit for good",
     [{ id: RunId.make("run:before"), ordinal: 1, status: "failed" }],
     ["queued-run.cancel", "failed", "usage_limit"],
   ],
-] as const)("a task's message left in the queue %s", ([, before, expected]) =>
+] as const)("a task's message left in the queue %s", ([name, before, expected]) =>
   Effect.gen(function* () {
     const finishRuns = yield* Deferred.make<void>();
     const queueCommands = yield* Queue.unbounded<string>();
@@ -2528,6 +2534,8 @@ it.effect.each([
       terminalStatus: "completed",
       failureForRun: (runId) => (runId === firstRunId ? undefined : usageLimit),
       runs: [...before, { id: firstRunId, ordinal: 2, status: "queued" }],
+      stoppedAt: () =>
+        name.endsWith("stopped it") ? DateTime.add(turnStartedAt, { minutes: 1 }) : undefined,
       queueCommands,
     });
 
@@ -3504,6 +3512,86 @@ it.effect("bots add to work at hand and write from the middle of it, and it ends
         1,
       );
       assert.isFalse(yield* add(page.id, "too late"));
+    }).pipe(Effect.provide(layer));
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("the leader hears in one turn what was stopped, whichever request it was for", () =>
+  Effect.gen(function* () {
+    const now = "2026-01-01T00:00:00.000Z";
+    const sends = yield* Ref.make<ReadonlyArray<ThreadManagementService.ThreadManagementSendInput>>(
+      [],
+    );
+    const launches = yield* Ref.make<ReadonlyArray<ThreadLaunchService.ThreadLaunchInput>>([]);
+    const finishRuns = yield* Deferred.make<void>();
+    yield* Deferred.succeed(finishRuns, undefined);
+    const layer = makeTestLayer({
+      baseDir: yield* makeTempBaseDir(),
+      finishRuns,
+      launches,
+      sends,
+      terminalStatus: "completed",
+      replyText: "All read.",
+    });
+    yield* Effect.gen(function* () {
+      const bots = yield* BotService.BotService;
+      const dispatcher = yield* BotDispatcher.BotDispatcher;
+      const sql = yield* SqlClient.SqlClient;
+      const hire = (name: string, role?: "chief") =>
+        decodeCreate({ name, projectId, role }).pipe(
+          Effect.flatMap(bots.create),
+          Effect.map(({ bot }) => bot),
+        );
+      const chief = yield* hire("Chief", "chief");
+      const captain = yield* hire("Captain");
+      const row = (fields: Record<string, string | number | null>) =>
+        sql`INSERT INTO bot_tasks ${sql.insert({ thread_id: null, created_at: now, completed_at: now, ...fields })}`;
+      for (const [index, status] of ["done", "cancelled", "done", "cancelled"].entries()) {
+        const ordinal = index + 1;
+        const request = `task:request-${ordinal}`;
+        const part = `task:part-${ordinal}`;
+        yield* row({
+          task_id: request,
+          bot_id: chief.id,
+          ordinal,
+          prompt: request,
+          status: "done",
+        });
+        yield* row({
+          task_id: part,
+          bot_id: captain.id,
+          ordinal,
+          prompt: part,
+          status,
+          delegated_by_task_id: request,
+        });
+        yield* row({
+          task_id: `task:report-${ordinal}`,
+          bot_id: chief.id,
+          ordinal: 10 + ordinal,
+          prompt: `Report on ${part}`,
+          status: "queued",
+          report_for_task_id: part,
+          completed_at: null,
+        });
+      }
+      yield* dispatcher.wake(chief.id);
+      yield* dispatcher.drain;
+      const { tasks } = yield* bots.listTasks({ botId: chief.id });
+      assert.deepStrictEqual(
+        tasks.slice(4).map(({ id, status, joinedTaskId }) => [id, status, joinedTaskId]),
+        [
+          ["task:report-1", "done", undefined],
+          ["task:report-2", "done", "task:report-1"],
+          ["task:report-3", "done", undefined],
+          ["task:report-4", "done", "task:report-1"],
+        ],
+      );
+      const [told] = yield* sql<{ readonly rendered_input: string }>`
+        SELECT rendered_input FROM bot_task_inputs WHERE task_id = 'task:report-1'
+      `;
+      assert.include(told?.rendered_input, "word that work of Captain was stopped");
+      assert.include(told?.rendered_input, "do not hand it out again by yourself");
     }).pipe(Effect.provide(layer));
   }).pipe(Effect.provide(NodeServices.layer)),
 );

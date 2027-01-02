@@ -687,21 +687,27 @@ const make = Effect.gen(function* () {
     if (row === undefined) return undefined;
     const task = yield* decodeTaskRow(row);
     // What a first try was told stays as it is, so nothing joins a later one.
-    if (row.was_tried === 0) yield* joinNews(task);
+    if (row.was_tried === 0) yield* joinNews(bot, task);
     yield* changeEvents.notify;
     return task;
   });
 
   /**
    * Takes along what else waits about the same job. Read one after the other, most of it is settled
-   * by the time its turn comes, and whoever else waits for the bot stands behind all of it.
+   * by the time its turn comes, and whoever else waits for the bot stands behind all of it. The
+   * leader also takes along what was stopped of other requests: that asks nothing more of it.
    */
   // As in OpenClaw (MIT), where results that came in while their parent was busy share one wake.
   const joinNews = Effect.fn("BotDispatcher.joinNews")(
-    function* (task: BotTask) {
+    function* (bot: Bot, task: BotTask) {
       if (!isNews(task)) return;
       const turns = yield* sql<
-        TurnLinks & { readonly length: number; readonly isNews: number; readonly ordinal: number }
+        TurnLinks & {
+          readonly length: number;
+          readonly isNews: number;
+          readonly isOnStopped: number;
+          readonly ordinal: number;
+        }
       >`
         SELECT
           task_id AS id,
@@ -720,7 +726,13 @@ const make = Effect.gen(function* () {
             AND (
               report_for_task_id IS NOT NULL
               OR (delegated_by_task_id IS NOT NULL AND continues_task_id IS NOT NULL)
-            ) AS "isNews"
+            ) AS "isNews",
+          EXISTS (
+            SELECT 1
+            FROM bot_tasks part
+            WHERE part.task_id = bot_tasks.report_for_task_id
+              AND (part.status = 'cancelled' OR part.stop_json IS NOT NULL)
+          ) AS "isOnStopped"
         FROM bot_tasks
         ORDER BY ordinal ASC
       `.pipe(NodeSqliteClient.readOnly);
@@ -729,7 +741,10 @@ const make = Effect.gen(function* () {
       const job = jobOf(turns, turns.find(({ id }) => id === task.id) ?? task);
       let room = MAX_JOINED_NEWS_LENGTH - task.prompt.length;
       const joined = waiting
-        .filter((turn) => jobOf(turns, turn).id === job.id)
+        .filter(
+          (turn) =>
+            jobOf(turns, turn).id === job.id || (bot.role === "chief" && turn.isOnStopped === 1),
+        )
         .filter(({ length }) => (room -= length) >= 0);
       const now = yield* isoNow;
       yield* sql`
@@ -746,7 +761,7 @@ const make = Effect.gen(function* () {
           AND stop_json IS NULL
       `;
     },
-    (effect, task) =>
+    (effect, _bot, task) =>
       effect.pipe(
         Effect.mapError((cause) =>
           botError("Could not put a bot's news together.", {
@@ -1435,6 +1450,8 @@ const make = Effect.gen(function* () {
         readonly name: string;
         readonly role: Bot["role"];
         readonly prompt: string;
+        readonly status: string;
+        readonly stop_json: string | null;
         readonly outcome: string | null;
         readonly thread_id: string | null;
         readonly started_at: string | null;
@@ -1446,6 +1463,8 @@ const make = Effect.gen(function* () {
           b.name,
           b.role,
           t.prompt,
+          t.status,
+          t.stop_json,
           t.outcome,
           t.thread_id,
           t.started_at,
@@ -1485,6 +1504,9 @@ const make = Effect.gen(function* () {
           taskId: assigned.task_id,
           about: shortly(assigned.prompt),
         } as const;
+      }
+      if (from.status === "cancelled" || from.stop_json !== null) {
+        return { kind: "report", from, asks: false, stopped: true } as const;
       }
       return {
         kind: "report",
@@ -1978,7 +2000,15 @@ const make = Effect.gen(function* () {
           return limited;
         }
         // A restart or a failed turn holds the queue for a person to look at, and nobody does here.
-        if (isIdle && isQueued) yield* endQueueing("queued-run.start", threadId, waited.run);
+        if (isIdle && isQueued) {
+          // Before v0.20.0 Stop only held what had not begun. It was meant to end it.
+          const stopped = yield* wasStopped(task, threadId, waited.run);
+          yield* endQueueing(
+            stopped ? "queued-run.cancel" : "queued-run.start",
+            threadId,
+            waited.run,
+          );
+        }
         continue;
       }
       // If this turn never began or was taken back, the thread's newest answer is an older one.
