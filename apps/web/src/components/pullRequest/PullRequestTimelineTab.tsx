@@ -131,10 +131,12 @@ function TimelineMarker({
   return (
     <span
       className={cn(
-        "absolute left-0 top-1/2 z-10 flex size-8 -translate-y-1/2 items-center justify-center bg-background",
+        "absolute left-0 top-1/2 z-10 flex size-8 -translate-y-1/2 items-center justify-center",
         className,
       )}
     >
+      {/* Covers the timeline's line and no more, for a whole square would show on the glass. */}
+      <span className="absolute inset-y-0 left-[15px] -z-1 w-px bg-(--pane-cover,var(--background))" />
       {children}
     </span>
   );
@@ -143,9 +145,7 @@ function TimelineMarker({
 function IconMarker({ icon, className }: { icon: ReactNode; className?: string | undefined }) {
   return (
     <TimelineMarker className={className}>
-      <span className="flex size-7 items-center justify-center bg-background text-muted-foreground">
-        {icon}
-      </span>
+      <span className="flex size-7 items-center justify-center text-muted-foreground">{icon}</span>
     </TimelineMarker>
   );
 }

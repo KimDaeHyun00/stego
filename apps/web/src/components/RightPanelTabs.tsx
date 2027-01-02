@@ -1685,9 +1685,9 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
       <div
         className={cn(
           "flex shrink-0 items-center gap-1.5 border-b border-border/60 pl-2",
-          // Beside the chat the tabs carry on its header's row.
+          // Beside a page the tabs carry on its header's row. Only a bot's page has a line under it.
           props.mode === "inline"
-            ? "h-[var(--workspace-topbar-height)] min-h-[var(--workspace-topbar-height)]"
+            ? "h-[var(--workspace-topbar-height)] min-h-[var(--workspace-topbar-height)] not-in-data-bot-detail-layout:border-b-transparent"
             : "h-10 min-h-10",
           props.mode === "inline" && !props.layoutControls ? "pr-28" : "pr-2.5",
           ownsDesktopTitleBar && "drag-region",
@@ -1695,7 +1695,6 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
           props.mode === "inline" && props.maximized && COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS,
         )}
         data-right-panel-tabbar
-        data-surface-subheader
       >
         <div ref={attachTabStrip} className="flex h-full min-w-0 flex-1 items-center gap-1">
           <ScrollArea

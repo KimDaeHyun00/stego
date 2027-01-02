@@ -251,8 +251,8 @@ export function StyledDiffCodeView<LAnnotation = undefined>({
         {...(viewerRef ? { ref: viewerRef } : {})}
         className={
           className
-            ? `diff-render-surface [--code-background:var(--background)] outline-none ${className}`
-            : "diff-render-surface [--code-background:var(--background)] outline-none"
+            ? `diff-render-surface bg-code [--code-background:var(--background)] outline-none ${className}`
+            : "diff-render-surface bg-code [--code-background:var(--background)] outline-none"
         }
         options={{
           ...options,
