@@ -95,7 +95,6 @@ export interface TrimReport {
   readonly rssBeforeBytes: number;
   readonly rssAfterBytes: number;
   readonly releasedSessions: number;
-  readonly clearedSuggestions: number;
   readonly prunedSubscribers: number;
   readonly gcRan: boolean;
   readonly gcPauseMs: number;
@@ -146,7 +145,6 @@ interface TrimmerState {
 
 const EMPTY_RELEASE_RESULT: ProviderSessionManager.ReleaseSettledMemoryResult = {
   releasedSessions: 0,
-  clearedSuggestions: 0,
   prunedSubscribers: 0,
 };
 
@@ -272,7 +270,6 @@ export const layerWithOptions = (
             rssBeforeBytes: snapshot.rssBytes,
             rssAfterBytes: snapshot.rssBytes,
             releasedSessions: 0,
-            clearedSuggestions: 0,
             prunedSubscribers: 0,
             gcRan: false,
             gcPauseMs: 0,
@@ -379,7 +376,6 @@ export const layerWithOptions = (
             rssBeforeBytes: before.rssBytes,
             rssAfterBytes: after.rssBytes,
             releasedSessions: released.releasedSessions,
-            clearedSuggestions: released.clearedSuggestions,
             prunedSubscribers: released.prunedSubscribers,
             gcRan,
             gcPauseMs,

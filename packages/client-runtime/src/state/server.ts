@@ -2854,6 +2854,13 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:server:bots:run-look-around-now",
       tag: WS_METHODS.botsLookAroundRunNow,
     }),
+    suggestedReply: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:suggested-reply",
+      tag: WS_METHODS.suggestedReplyGet,
+      // Leaving ends the request, which keeps the server from writing one that nobody waits for.
+      // A written one stays there, so coming back is quick.
+      idleTtlMs: 0,
+    }),
     workLog: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
       label: "environment-data:server:work-log",
       tag: WS_METHODS.workLogSubscribe,

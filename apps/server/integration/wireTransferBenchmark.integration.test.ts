@@ -192,6 +192,7 @@ import * as BotLookAroundService from "../src/bots/BotLookAroundService.ts";
 import * as LiveSwarmService from "../src/swarm/LiveSwarmService.ts";
 import * as LiveSwarmStore from "../src/swarm/LiveSwarmStore.ts";
 import * as WorkLinks from "../src/workRecord/WorkLinks.ts";
+import * as SuggestedReplies from "../src/suggestedReply/SuggestedReplies.ts";
 import * as WorkLog from "../src/workRecord/WorkLog.ts";
 import * as WorkRules from "../src/workRules/WorkRules.ts";
 import * as SecretCheck from "../src/secrets/SecretCheck.ts";
@@ -1391,6 +1392,7 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
         Layer.mock(BotLookAroundService.BotLookAroundService)({}),
         Layer.mock(LiveSwarmService.LiveSwarmService)({}),
         Layer.mock(LiveSwarmStore.LiveSwarmStore)({}),
+        Layer.mock(SuggestedReplies.SuggestedReplies)({}),
         Layer.mock(WorkLog.WorkLog)({}),
         Layer.mock(WorkLinks.WorkLinks)({}),
         Layer.mock(WorkRules.WorkRules)({}),

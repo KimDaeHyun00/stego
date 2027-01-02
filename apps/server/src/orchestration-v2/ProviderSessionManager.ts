@@ -10,7 +10,6 @@ import {
   type OrchestrationV2AppThread,
   OrchestrationV2DomainEvent,
   OrchestrationV2ProviderSession,
-  type OrchestrationV2PromptSuggestion,
   type OrchestrationV2RestartCancelledBackgroundWork as Work,
   type OrchestrationV2ProviderThread,
   type OrchestrationV2Run,
@@ -47,7 +46,6 @@ import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
-import * as SubscriptionRef from "effect/SubscriptionRef";
 
 import { normalizeModelMetricLabel } from "../observability/Attributes.ts";
 import {
@@ -131,10 +129,6 @@ type ProviderRetryItem = ProviderErrorItem & {
   readonly providerThreadId: ProviderThreadId;
   readonly retry: NonNullable<ProviderErrorItem["retry"]>;
 };
-/** Suggestions outlive their sessions, so keep only the most recently updated threads. */
-const MAX_PROMPT_SUGGESTIONS = 256;
-const SOFT_PROMPT_SUGGESTION_LIMIT = 64;
-const DEFAULT_SETTLED_SUGGESTION_IDLE_MS = DEFAULT_IDLE_TIMEOUT_MS;
 const DEFAULT_ORPHAN_SUBSCRIBER_IDLE_MS = 60 * 1000;
 const LOGIN_SHELL_VARS_CACHE_TTL_MS = 60 * 1000;
 
@@ -330,7 +324,6 @@ export interface ReleaseSettledMemoryOptions {
 
 export interface ReleaseSettledMemoryResult {
   readonly releasedSessions: number;
-  readonly clearedSuggestions: number;
   readonly prunedSubscribers: number;
 }
 
@@ -413,13 +406,9 @@ export interface ProviderSessionManagerV2Shape {
     readonly modelSelection: ModelSelection;
     readonly runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy;
   }) => Effect.Effect<void>;
-  /** The thread's latest predicted next prompt, then each replacement. */
-  readonly subscribePromptSuggestion: (
-    threadId: ThreadId,
-  ) => Stream.Stream<OrchestrationV2PromptSuggestion>;
   /**
-   * Reclaims settled sessions, stale prompt suggestions, and closed or orphaned event subscriber
-   * queues without disrupting busy turns or pending runtime work.
+   * Reclaims settled sessions and closed or orphaned event subscriber queues without disrupting
+   * busy turns or pending runtime work.
    */
   readonly releaseSettledMemory?: (
     options?: ReleaseSettledMemoryOptions,
@@ -705,10 +694,6 @@ export const layerWithOptions = (
       });
       const eventSink = yield* EventSink.EventSinkV2;
       const commandOutput = yield* CommandOutputHub.CommandOutputHub;
-      const promptSuggestionStore = yield* SubscriptionRef.make<
-        ReadonlyMap<ThreadId, NonNullable<OrchestrationV2PromptSuggestion>>
-      >(new Map());
-      const promptSuggestionUpdatedAt = new Map<ThreadId, number>();
       const idAllocator = yield* IdAllocator.IdAllocatorV2;
       const providerEventIngestor = yield* ProviderEventIngestor.ProviderEventIngestorV2;
       const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
@@ -727,14 +712,6 @@ export const layerWithOptions = (
           ? Effect.succeed(false)
           : liveSwarms.value.mayNeed(threadIds).pipe(Effect.orElseSucceed(() => false));
       const installationGate = yield* ProviderInstallationGate.ProviderInstallationGate;
-      // Labs flag, read live: Codex per turn (its shared session outlives a toggle), Claude per query.
-      // Unreadable settings keep it off.
-      const promptSuggestionsEnabled = Option.isNone(serverSettings)
-        ? Effect.succeed(false)
-        : serverSettings.value.getSettings.pipe(
-            Effect.map((settings) => settings.promptSuggestionsEnabled),
-            Effect.orElseSucceed(() => false),
-          );
       // Read per turn, so the feedback instruction follows the setting without a restart.
       const agentFeedbackMode = Option.isNone(serverSettings)
         ? Effect.succeed("off" as const)
@@ -3708,25 +3685,6 @@ export const layerWithOptions = (
                 ),
               );
             }
-            if (nativeEvent.type === "prompt_suggestion.updated") {
-              return Effect.flatMap(Clock.currentTimeMillis, (nowMs) =>
-                SubscriptionRef.update(promptSuggestionStore, (current) => {
-                  const next = new Map(current);
-                  next.delete(nativeEvent.threadId);
-                  next.set(nativeEvent.threadId, {
-                    runId: nativeEvent.runId,
-                    text: nativeEvent.text,
-                  });
-                  promptSuggestionUpdatedAt.set(nativeEvent.threadId, nowMs);
-                  for (const threadId of next.keys()) {
-                    if (next.size <= MAX_PROMPT_SUGGESTIONS) break;
-                    next.delete(threadId);
-                    promptSuggestionUpdatedAt.delete(threadId);
-                  }
-                  return next;
-                }),
-              );
-            }
             const tracked = retryStalls.track(nativeEvent);
             const event = tracked.event;
             const armRetryStall = retryStalls.update(tracked);
@@ -3927,8 +3885,6 @@ export const layerWithOptions = (
             ),
           { concurrency: "unbounded", discard: true },
         );
-        yield* SubscriptionRef.set(promptSuggestionStore, new Map());
-        promptSuggestionUpdatedAt.clear();
       }).pipe(Effect.withSpan("ProviderSessionManager.shutdown"));
       yield* Effect.addFinalizer(() =>
         shutdown.pipe(
@@ -4053,7 +4009,6 @@ export const layerWithOptions = (
                     providerSessionId: input.providerSessionId,
                     modelSelection: input.modelSelection,
                     runtimePolicy: input.runtimePolicy,
-                    promptSuggestions: promptSuggestionsEnabled,
                     ...(input.resumeFromSession === undefined
                       ? {}
                       : { resumeFromSession: input.resumeFromSession }),
@@ -4507,21 +4462,6 @@ export const layerWithOptions = (
             loadedProviderThreadKeyByThread.delete(input.threadId);
             return new Map(current).set(key, { ...entry, loadedProviderThreadKeyByThread });
           }),
-        // Stored suggestions can outlive a deleted thread, so check the thread before serving one.
-        subscribePromptSuggestion: (threadId) =>
-          SubscriptionRef.changes(promptSuggestionStore).pipe(
-            Stream.map((suggestions) => suggestions.get(threadId) ?? null),
-            Stream.changes,
-            Stream.mapEffect((suggestion) =>
-              suggestion === null
-                ? Effect.succeed(null)
-                : projectionStore.getThread(threadId).pipe(
-                    Effect.map((thread) => (thread.deletedAt === null ? suggestion : null)),
-                    Effect.orElseSucceed(() => null),
-                  ),
-            ),
-            Stream.changes,
-          ),
         releaseSettledMemory: Effect.fn("ProviderSessionManagerV2.releaseSettledMemory")(
           function* (releaseOptions) {
             const aggressive = releaseOptions?.aggressive === true;
@@ -4659,53 +4599,8 @@ export const layerWithOptions = (
               }
             }
 
-            const activeThreadIds = new Set<ThreadId>();
-            for (const entry of (yield* Ref.get(sessions)).values()) {
-              for (const threadId of entry.attachedThreadIds) {
-                activeThreadIds.add(threadId);
-              }
-            }
-            const suggestionIdleMs = Math.max(
-              0,
-              releaseOptions?.minIdleMs ?? DEFAULT_SETTLED_SUGGESTION_IDLE_MS,
-            );
-            const clearedSuggestions = yield* SubscriptionRef.modify(
-              promptSuggestionStore,
-              (current) => {
-                if (current.size === 0) return [0, current] as const;
-                let removed = 0;
-                let next: Map<ThreadId, NonNullable<OrchestrationV2PromptSuggestion>> | undefined;
-                for (const threadId of current.keys()) {
-                  if (activeThreadIds.has(threadId)) continue;
-                  const updatedAt = promptSuggestionUpdatedAt.get(threadId) ?? 0;
-                  if (aggressive || nowMs - updatedAt >= suggestionIdleMs) {
-                    next ??= new Map(current);
-                    next.delete(threadId);
-                    promptSuggestionUpdatedAt.delete(threadId);
-                    removed += 1;
-                  }
-                }
-                if (!aggressive) {
-                  const candidate = next ?? current;
-                  if (candidate.size > SOFT_PROMPT_SUGGESTION_LIMIT) {
-                    const trimmed = next ?? new Map(current);
-                    for (const threadId of trimmed.keys()) {
-                      if (trimmed.size <= SOFT_PROMPT_SUGGESTION_LIMIT) break;
-                      if (activeThreadIds.has(threadId)) continue;
-                      trimmed.delete(threadId);
-                      promptSuggestionUpdatedAt.delete(threadId);
-                      removed += 1;
-                    }
-                    next = trimmed;
-                  }
-                }
-                return [removed, next ?? current] as const;
-              },
-            );
-
             return {
               releasedSessions,
-              clearedSuggestions,
               prunedSubscribers,
             } satisfies ReleaseSettledMemoryResult;
           },

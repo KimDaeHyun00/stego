@@ -119,8 +119,8 @@ export interface TranscriptionPostProcessingResult {
   transcription: string;
 }
 
-/** The work record brings its own prompt: what a note says is no matter of a provider. */
-export interface WorkNotesGenerationInput<A> {
+/** A caller that brings its own prompt: what it asks for is no matter of a provider. */
+export interface PromptedGenerationInput<A> {
   cwd: string;
   prompt: string;
   outputSchema: Schema.Decoder<A>;
@@ -153,6 +153,10 @@ export interface ProviderTextGeneration {
   ) => Effect.Effect<ReviewGuideGenerationResult, TextGenerationError>;
 
   readonly generateWorkNotes: <A>(
-    input: WorkNotesGenerationInput<A>,
+    input: PromptedGenerationInput<A>,
+  ) => Effect.Effect<A, TextGenerationError>;
+
+  readonly generateSuggestedReply: <A>(
+    input: PromptedGenerationInput<A>,
   ) => Effect.Effect<A, TextGenerationError>;
 }

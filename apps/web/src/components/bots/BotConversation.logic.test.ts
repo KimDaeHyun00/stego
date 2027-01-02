@@ -1,6 +1,7 @@
 import {
   BotId,
   BotTaskId,
+  ThreadId,
   type BotTask,
   type OrchestrationV2ConversationMessage,
   type OrchestrationV2Run,
@@ -10,6 +11,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import type { BotOutgoing } from "~/state/bots";
 import {
+  answeredTask,
   buildBotConversation,
   taskHelpers,
   taskRuns,
@@ -131,6 +133,32 @@ describe("buildBotConversation", () => {
     // Once its time has come it is in front again, also where no account has room for it.
     const held = { ...aside, failureDetail: review.failureDetail };
     expect(keys([held, next], []).waiting).toEqual(["next"]);
+  });
+});
+
+describe("answeredTask", () => {
+  const answered = (...args: Parameters<typeof buildBotConversation>) =>
+    answeredTask(buildBotConversation(...args), args[0])?.id ?? null;
+
+  it("is the bot's last answer, until the owner writes on or stops the bot", () => {
+    const answer = row("answer", 1);
+    const takenBack = row("taken-back", 2, { status: "cancelled" });
+    const review = row("review", 3, { kind: "review" });
+    expect(answered([answer, takenBack, review], [])).toBe("answer");
+    expect(answered([answer], [sent("hello")])).toBeNull();
+    expect(answered([answer], [sent("hello", { status: "failed" })])).toBeNull();
+    const stopped = { status: "cancelled", threadId: ThreadId.make("thread-1") } as const;
+    expect(answered([answer, row("stopped", 2, stopped)], [])).toBeNull();
+    expect(answered([answer, row("running", 2, { status: "active" })], [])).toBeNull();
+  });
+
+  it("waits for the parts that other bots still work on", () => {
+    const answer = row("answer", 1);
+    const part = (status: BotTask["status"]) =>
+      row("part", 1, { botId: BotId.make("bot-2"), status, delegatedByTaskId: answer.id });
+    const conversation = buildBotConversation([answer], []);
+    expect(answeredTask(conversation, [answer, part("reviewing")])).toBeNull();
+    expect(answeredTask(conversation, [answer, part("done")])?.id).toBe("answer");
   });
 });
 

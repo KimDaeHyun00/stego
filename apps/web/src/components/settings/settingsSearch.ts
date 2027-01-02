@@ -664,13 +664,6 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("workflow history retention delete old skipped runs empty checks webhook")],
   },
   {
-    id: "prompt-suggestions-beta",
-    title: msg("Suggest next prompt"),
-    to: "/settings/labs",
-    scope: "environment-defaults",
-    searchTerms: [msg("beta tab autocomplete predict next message claude codex ghost text")],
-  },
-  {
     id: "mcp-gateway-beta",
     title: msg("MCP gateway"),
     to: "/settings/labs",
@@ -1075,6 +1068,15 @@ const SETTINGS_SEARCH_ITEMS = [
     to: "/settings/threads",
     scope: "project-defaults",
     searchTerms: [msg("generated thread titles source control content default provider")],
+  },
+  {
+    id: "suggested-replies",
+    title: msg("Suggested replies"),
+    to: "/settings/threads",
+    scope: "environment-defaults",
+    searchTerms: [
+      msg("suggest next prompt message answer tab autocomplete predict ghost text bot"),
+    ],
   },
   {
     id: "thread-title-instructions",

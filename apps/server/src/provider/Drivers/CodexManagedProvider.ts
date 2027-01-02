@@ -293,6 +293,8 @@ export const makeManagedCodexProvider = Effect.fn("makeManagedCodexProvider")(fu
       ),
     generateWorkNotes: (value) =>
       protect("generateWorkNotes", nativeGeneration.generateWorkNotes(value)),
+    generateSuggestedReply: (value) =>
+      protect("generateSuggestedReply", nativeGeneration.generateSuggestedReply(value)),
   };
   return {
     instanceId,

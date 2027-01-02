@@ -82,6 +82,7 @@ const CODEX_THREAD_SOURCE = {
   generateReviewGuide: "review_guide",
   generateTranscriptionPostProcessing: "transcription_post_processing",
   generateWorkNotes: "work_notes",
+  generateSuggestedReply: "suggested_reply",
   drawImage: "image_generation",
 } as const satisfies Record<TextGenerationOperations.Operation | "drawImage", string>;
 type CodexOperation = keyof typeof CODEX_THREAD_SOURCE;

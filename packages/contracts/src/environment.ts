@@ -260,6 +260,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   botLearning: Schema.optionalKey(Schema.Boolean),
   /** Answers `workLog.*`, `workLinks.*` and `workRules.*`, and follows a message's `intentCheck`. */
   workRecord: Schema.optionalKey(Schema.Boolean),
+  /** Answers `suggestedReply.get`, for threads and bots on every provider. */
+  suggestedReplies: Schema.optionalKey(Schema.Boolean),
   /** Max count-windowed stream chunks a single WebSocket Ack releases when `?ackWindow=<n>` is set. */
   wsAckWindow: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))),
 });

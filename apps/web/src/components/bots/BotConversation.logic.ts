@@ -218,6 +218,28 @@ export function firstWorkPanel(task: BotTask): "work" | "activity" {
   return running || (brokeOff && task.threadId !== null) ? "activity" : "work";
 }
 
+/** The task whose answer waits for the owner: the last one, once no other bot works on a part of it. */
+export function answeredTask(
+  { items, waiting }: BotConversationModel,
+  tasks: ReadonlyArray<BotTask>,
+): BotTask | null {
+  const last = items.findLast(
+    (item) =>
+      item.type === "exchange" &&
+      (item.exchange.task === null || !wasTakenBack(item.exchange.task)),
+  );
+  const task = last?.type === "exchange" ? last.exchange.task : null;
+  if (task?.status !== "done" || waiting.length > 0) return null;
+  const partsLeft = tasks.some(
+    ({ delegatedByTaskId, status }) =>
+      delegatedByTaskId === task.id &&
+      status !== "done" &&
+      status !== "failed" &&
+      status !== "cancelled",
+  );
+  return partsLeft ? null : task;
+}
+
 /** A live reply without its machine-readable receipt, which streams in as a trailing block. */
 export function liveReplyText(text: string): string {
   return completionReceiptDisplay(text).text.trim();

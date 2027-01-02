@@ -318,6 +318,7 @@ function createTextGeneration(
     generateTranscriptionPostProcessing: () =>
       Effect.succeed({ transcription: "processed transcript" }),
     generateWorkNotes: () => Effect.die("unused"),
+    generateSuggestedReply: () => Effect.die("unused"),
     ...overrides,
   };
 
@@ -370,6 +371,7 @@ function createTextGeneration(
     generateTranscriptionPostProcessing: (input) =>
       implementation.generateTranscriptionPostProcessing(input),
     generateWorkNotes: (input) => implementation.generateWorkNotes(input),
+    generateSuggestedReply: (input) => implementation.generateSuggestedReply(input),
   };
 }
 

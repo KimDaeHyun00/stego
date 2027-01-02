@@ -97,6 +97,8 @@ When a bot fails at work another bot gave it, that bot hears why. It looks for t
 
 When a bot could not finish, it says why in its own words. If the message of its AI service tells you more, it stands below in small print. If Google asks you to verify your account, **Verify Google account** opens the page for it. **Done, not checked** means that the work is finished but its result has not been tested.
 
+Once the bot has answered, the empty message box shows a [reply you may want to send](./composer.md#suggested-replies) in faint text. Tab fills it in, and nothing is sent before you send it.
+
 ## Look at files beside the chat
 
 Select a picture, a PDF, a file, or a web address in what a bot wrote, and it opens in the right panel beside the chat. This works in replies, plans, work reports, swarm posts, and questions, and for documents you sent to a bot. Files outside the project open too, for example a screenshot in a temporary folder. Files are read-only there.

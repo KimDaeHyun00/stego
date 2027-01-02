@@ -18,7 +18,6 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Scope from "effect/Scope";
@@ -253,7 +252,6 @@ describe("MemoryPressureTrimmer", () => {
                 order.push(`releaseSettledMemory:${options?.aggressive === true}`);
                 return {
                   releasedSessions: 3,
-                  clearedSuggestions: 5,
                   prunedSubscribers: 2,
                 };
               }),
@@ -275,7 +273,6 @@ describe("MemoryPressureTrimmer", () => {
         expect(report.executed).toBe(true);
         expect(report.skippedReason).toBeNull();
         expect(report.releasedSessions).toBe(3);
-        expect(report.clearedSuggestions).toBe(5);
         expect(report.prunedSubscribers).toBe(2);
         expect(report.gcRan).toBe(true);
         expect(report.gcPauseMs).toBe(25);
@@ -305,7 +302,6 @@ describe("MemoryPressureTrimmer", () => {
             makeMockSessionManagerLayer(() =>
               Effect.succeed({
                 releasedSessions: 1,
-                clearedSuggestions: 0,
                 prunedSubscribers: 0,
               }),
             ),
@@ -356,7 +352,7 @@ describe("MemoryPressureTrimmer", () => {
             makeMockSessionManagerLayer((options) =>
               Effect.sync(() => {
                 calls.push({ aggressive: options?.aggressive === true });
-                return { releasedSessions: 0, clearedSuggestions: 0, prunedSubscribers: 0 };
+                return { releasedSessions: 0, prunedSubscribers: 0 };
               }),
             ),
           ),
@@ -420,7 +416,7 @@ describe("MemoryPressureTrimmer", () => {
             makeMockSessionManagerLayer((options) =>
               Effect.sync(() => {
                 calls.push({ aggressive: options?.aggressive === true });
-                return { releasedSessions: 0, clearedSuggestions: 0, prunedSubscribers: 0 };
+                return { releasedSessions: 0, prunedSubscribers: 0 };
               }),
             ),
           ),
@@ -515,7 +511,7 @@ describe("MemoryPressureTrimmer", () => {
               makeMockSessionManagerLayer(() =>
                 Effect.sync(() => {
                   releasedCalls += 1;
-                  return { releasedSessions: 1, clearedSuggestions: 0, prunedSubscribers: 0 };
+                  return { releasedSessions: 1, prunedSubscribers: 0 };
                 }),
               ),
             ),
@@ -728,7 +724,6 @@ describe("MemoryPressureTrimmer", () => {
           const rounds = 12;
           const residualPerRound: Array<number> = [];
           let totalReleased = 0;
-          let totalSuggestionsCleared = 0;
           let totalSubscribersPruned = 0;
 
           for (let round = 0; round < rounds; round += 1) {
@@ -759,21 +754,6 @@ describe("MemoryPressureTrimmer", () => {
                 Effect.forkChild({ startImmediately: true }),
               );
               yield* Fiber.interrupt(ephemeralFiber);
-
-              // Publish a prompt suggestion and verify it is cached before trim.
-              const eventQueue = (yield* Ref.get(eventQueuesRef)).get(String(sessionId))!;
-              yield* Queue.offer(eventQueue, {
-                type: "prompt_suggestion.updated",
-                driver: CODEX_DRIVER,
-                threadId,
-                runId: idAllocator.derive.run({ threadId, ordinal: 1 }),
-                text: `Next prompt for ${name}`,
-              });
-              const suggestion = yield* manager.subscribePromptSuggestion(threadId).pipe(
-                Stream.filter((value) => value !== null),
-                Stream.runHead,
-              );
-              assert.isTrue(Option.isSome(suggestion));
               roundItems.push({ threadId, sessionId });
             }
 
@@ -784,32 +764,23 @@ describe("MemoryPressureTrimmer", () => {
             });
             assert.isTrue(report.executed);
             assert.equal(report.releasedSessions, sessionsPerRound);
-            assert.equal(report.clearedSuggestions, sessionsPerRound);
             assert.equal(report.prunedSubscribers, sessionsPerRound);
 
             totalReleased += report.releasedSessions;
-            totalSuggestionsCleared += report.clearedSuggestions;
             totalSubscribersPruned += report.prunedSubscribers;
 
             // Active busy session must remain untouched across every soak round.
             assert.isTrue(yield* manager.isLive(busySessionId));
 
-            // Every settled session and cached suggestion from this round must converge to 0.
+            // Every settled session from this round must converge to 0.
             let residualCount = 0;
             for (const item of roundItems) {
               if (yield* manager.isLive(item.sessionId)) residualCount += 1;
-              const currentSuggestion = yield* manager
-                .subscribePromptSuggestion(item.threadId)
-                .pipe(Stream.runHead);
-              if (Option.isSome(currentSuggestion) && currentSuggestion.value !== null) {
-                residualCount += 1;
-              }
             }
             residualPerRound.push(residualCount);
           }
 
           assert.equal(totalReleased, sessionsPerRound * rounds);
-          assert.equal(totalSuggestionsCleared, sessionsPerRound * rounds);
           assert.equal(totalSubscribersPruned, sessionsPerRound * rounds);
           assert.deepEqual(
             residualPerRound,

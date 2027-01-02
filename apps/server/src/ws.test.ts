@@ -186,6 +186,7 @@ import * as BotLookAroundService from "./bots/BotLookAroundService.ts";
 import * as LiveSwarmService from "./swarm/LiveSwarmService.ts";
 import * as LiveSwarmStore from "./swarm/LiveSwarmStore.ts";
 import * as WorkLinks from "./workRecord/WorkLinks.ts";
+import * as SuggestedReplies from "./suggestedReply/SuggestedReplies.ts";
 import * as WorkLog from "./workRecord/WorkLog.ts";
 import * as WorkRules from "./workRules/WorkRules.ts";
 import { MASTER_SWARM_VERSION, MASTER_SWARM_WORKFLOW } from "./workflows/masterSwarm.ts";
@@ -1691,6 +1692,7 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
   Layer.mock(BotLookAroundService.BotLookAroundService)({}),
   Layer.mock(LiveSwarmService.LiveSwarmService)({}),
   Layer.mock(LiveSwarmStore.LiveSwarmStore)({}),
+  Layer.mock(SuggestedReplies.SuggestedReplies)({}),
   Layer.mock(WorkLog.WorkLog)({}),
   Layer.mock(WorkLinks.WorkLinks)({}),
   Layer.mock(WorkRules.WorkRules)({}),

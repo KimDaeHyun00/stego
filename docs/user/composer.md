@@ -95,13 +95,16 @@ Quoted text and comments count toward the message length limit and are preserved
 
 On web and desktop, press `ArrowUp` in an empty composer to recall earlier prompts in the thread. Older prompts load as you reach them. Press `ArrowDown` to move forward. Recall restores prompt text along with thread and machine mentions. Editing a recalled prompt turns it into a normal draft.
 
-## Suggested next prompt
+## Suggested replies
 
-Enable **Settings → Labs → Suggest next prompt** (web and desktop) to show a predicted next message in the empty composer after a Claude or Codex turn completes.
+On web and desktop, an empty message box shows a reply you may want to send in faint text: an answer to what the agent asks, the option it recommends, or the part that is still open. It works in threads and in the chats of [bots](./bots.md), with every provider.
 
-- Press `Tab` or `Right Arrow` to accept or `Escape` to dismiss.
-- Each suggestion uses one cached request against your plan's usage. Claude skips suggestions on the first turn and near usage limits.
-- Codex requires CLI version 0.165+ (update in **Settings → Providers**). Open Claude threads pick up the setting after restarting.
+- Press `Tab` or `Right Arrow` to fill it in, or tap the arrow behind it on a phone. You can then change it. Nothing is sent before you send it.
+- Press `Escape` to dismiss it, or just type.
+- There is none when only you know the answer, while the agent or one of its helpers still works, and for an answer older than three days.
+- Each reply is one small request to the [text generation model](./text-generation.md). It is made only for an answer you look at, from the last few messages of the conversation.
+
+Turn it off under **Settings → Threads → Suggested replies**.
 
 ## Edit an earlier prompt
 

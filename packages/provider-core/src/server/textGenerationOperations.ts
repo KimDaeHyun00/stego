@@ -208,6 +208,9 @@ export function fromRunner(name: string, run: Runner): ProviderTextGeneration {
   const generateWorkNotes: ProviderTextGeneration["generateWorkNotes"] = (input) =>
     run({ operation: "generateWorkNotes", ...input });
 
+  const generateSuggestedReply: ProviderTextGeneration["generateSuggestedReply"] = (input) =>
+    run({ operation: "generateSuggestedReply", ...input });
+
   return {
     generateCommitMessage,
     generatePrContent,
@@ -216,5 +219,6 @@ export function fromRunner(name: string, run: Runner): ProviderTextGeneration {
     generateReviewGuide,
     generateTranscriptionPostProcessing,
     generateWorkNotes,
+    generateSuggestedReply,
   } satisfies ProviderTextGeneration;
 }

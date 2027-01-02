@@ -530,6 +530,7 @@ import {
   BotTaskRejectInput,
   BotUpdateInput,
 } from "./bot.ts";
+import { SuggestedReply, SuggestedReplyInput } from "./suggestedReply.ts";
 import {
   WorkLinksListInput,
   WorkLinksListResult,
@@ -804,6 +805,8 @@ export const WS_METHODS = {
   botsSuggestionsStart: "bots.suggestions.start",
   botsSuggestionsDismiss: "bots.suggestions.dismiss",
   botsLookAroundRunNow: "bots.lookAround.runNow",
+
+  suggestedReplyGet: "suggestedReply.get",
 
   workLogSubscribe: "workLog.subscribe",
   workLinksList: "workLinks.list",
@@ -2592,16 +2595,6 @@ const WsOrchestrationV2SubscribeCommandOutputRpc = Rpc.make(
   },
 );
 
-const WsOrchestrationV2SubscribePromptSuggestionRpc = Rpc.make(
-  ORCHESTRATION_V2_WS_METHODS.subscribePromptSuggestion,
-  {
-    payload: OrchestrationV2RpcSchemas.subscribePromptSuggestion.input,
-    success: OrchestrationV2RpcSchemas.subscribePromptSuggestion.output,
-    error: EnvironmentAuthorizationError,
-    stream: true,
-  },
-);
-
 const WsSubscribeTerminalMetadataRpc = Rpc.make(WS_METHODS.subscribeTerminalMetadata, {
   payload: Schema.Struct({}),
   success: TerminalMetadataStreamEvent,
@@ -2977,6 +2970,12 @@ const WsBotsLookAroundRunNowRpc = Rpc.make(WS_METHODS.botsLookAroundRunNow, {
   error: Schema.Union([BotError, EnvironmentAuthorizationError]),
 });
 
+const WsSuggestedReplyGetRpc = Rpc.make(WS_METHODS.suggestedReplyGet, {
+  payload: SuggestedReplyInput,
+  success: SuggestedReply,
+  error: EnvironmentAuthorizationError,
+});
+
 const WsWorkLogSubscribeRpc = Rpc.make(WS_METHODS.workLogSubscribe, {
   payload: WorkLogSubscribeInput,
   success: WorkLogSnapshot,
@@ -3184,6 +3183,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsBotsSuggestionsStartRpc,
   WsBotsSuggestionsDismissRpc,
   WsBotsLookAroundRunNowRpc,
+  WsSuggestedReplyGetRpc,
   WsWorkLogSubscribeRpc,
   WsWorkLinksListRpc,
   WsWorkLinksUpdateRpc,
@@ -3364,5 +3364,4 @@ export const WsRpcGroup = RpcGroup.make(
   WsOrchestrationV2SubscribeShellRpc,
   WsOrchestrationV2SubscribeThreadRpc,
   WsOrchestrationV2SubscribeCommandOutputRpc,
-  WsOrchestrationV2SubscribePromptSuggestionRpc,
 ).middleware(RpcScopeAuthorization);
