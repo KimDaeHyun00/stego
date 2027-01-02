@@ -53,7 +53,7 @@ On web and desktop, drag a thread in **Active** to change its position. When a t
 
 ### Group threads by project
 
-Web and desktop group active threads into collapsible project folders. A project stays listed when it has no active threads. Pinned threads stay above; Snoozed and Settled stay below. To go back to one list, open the view menu next to **Projects** and turn off **Group by project** (also under **Settings → General**, per device). The same menu shows threads on two lines. On mobile, enable **Settings → Labs → Boring sidebar (group by project)**.
+Web and desktop group active threads into collapsible project folders. Projects without active threads, such as those only your bots work in, wait in one closed row below the folders, **Other projects**. Open it and select a project to start a thread there. To keep such a project in the list, right-click it and choose **Pin project**. Pinned threads stay above; Snoozed and Settled stay below. To go back to one list, open the view menu next to **Projects** and turn off **Group by project** (also under **Settings → General**, per device). The same menu shows threads on two lines. On mobile, enable **Settings → Labs → Boring sidebar (group by project)**.
 
 A closed project lists none of its threads, not even the open one or its subagents. It shows how many it hides, with a mark when one of them needs you, failed, finished, or is working. On web and desktop, the project that hides the open thread is highlighted, and a closed project opens when you reach one of its threads another way, such as from the command palette or a notification.
 

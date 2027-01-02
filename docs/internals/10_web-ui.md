@@ -168,7 +168,8 @@ Use these before drawing a form, a list or a status by hand.
   work, and how far it is with them.
 - [`SidebarFolderRow`](../../apps/web/src/components/sidebar/SidebarFolderRow.tsx): a project above
   its rows in a sidebar. Closed, it hides all of them, the open one too, and says how many there are
-  and whether one needs somebody. Only a move to a row inside opens it again without a click.
+  and whether one needs somebody. Only a move to a row inside opens it again without a click. Without
+  rows there is nothing to unfold, so a press adds the first one.
 
 A row reads the same everywhere: a 16px mark, one line of title, its age on the right, and a muted
 second line for the rest. No filled circle behind an icon, and no icon where a word already says it.

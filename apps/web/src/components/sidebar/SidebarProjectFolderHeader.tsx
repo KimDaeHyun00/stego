@@ -5,6 +5,7 @@ import type { ContextMenuSource } from "@stego-dev/contracts";
 import { useGT } from "gt-react";
 import { memo, useState } from "react";
 
+import { cn } from "~/lib/utils";
 import { contextMenuSourceOf } from "../../contextMenuSource";
 import type { SidebarProjectSnapshot } from "../../sidebarProjectGrouping";
 import { useUiStateStore } from "../../uiStateStore";
@@ -21,13 +22,19 @@ export function sidebarFolderRowId(projectKey: string) {
 /** The folder's header while its name is being written. */
 function RenamedProjectFolder(props: {
   group: SidebarProjectSnapshot;
+  parentRowId: string | undefined;
   onRename: (group: SidebarProjectSnapshot, title: string | null) => void;
 }) {
   const gt = useGT();
   const { group, onRename } = props;
   const [title, setTitle] = useState(group.displayName);
   return (
-    <li className="relative mt-2 flex h-8 list-none items-center gap-2.5 px-(--sidebar-row-content-inset) first:mt-0">
+    <li
+      className={cn(
+        "relative flex h-8 list-none items-center gap-2.5 px-(--sidebar-row-content-inset)",
+        props.parentRowId === undefined && "mt-2 first:mt-0",
+      )}
+    >
       <ProjectFavicon
         project={group}
         fallbackProjects={groupIconFallbacks(group.memberProjects, group)}
@@ -48,7 +55,9 @@ function RenamedProjectFolder(props: {
 /** A project folder of threads. */
 export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHeader(props: {
   group: SidebarProjectSnapshot;
-  collapsed: boolean;
+  parentRowId?: string | undefined;
+  /** Null while the project has no active threads. */
+  collapsed: boolean | null;
   hiddenThreads: readonly EnvironmentThreadShell[];
   hidesOpenThread: boolean;
   isRenaming: boolean;
@@ -79,10 +88,19 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
         })),
       )
     : null;
-  if (props.isRenaming) return <RenamedProjectFolder group={group} onRename={props.onRename} />;
+  if (props.isRenaming) {
+    return (
+      <RenamedProjectFolder
+        group={group}
+        parentRowId={props.parentRowId}
+        onRename={props.onRename}
+      />
+    );
+  }
   return (
     <SidebarFolderRow
       rowId={sidebarFolderRowId(group.projectKey)}
+      parentRowId={props.parentRowId}
       icon={
         <ProjectFavicon
           project={group}
