@@ -196,6 +196,8 @@ export function ChatCanvas({
         ref={elementRef}
         data-chat-canvas
         data-preview-overlaps-chat={layout.overlapsChat || undefined}
+        // Beside a floating preview the chat follows the drag, so it only glides without one.
+        data-chat-glides={preview === null || undefined}
         className="relative flex min-h-0 min-w-0 flex-1 flex-col"
         style={
           {

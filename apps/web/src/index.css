@@ -3065,8 +3065,19 @@ code {
   --diff-deletion-foreground: light-dark(var(--color-red-700), var(--color-red-400));
 }
 
-/* Chat width setting. Comfortable keeps the default --chat-content-max-width,
-   which sizes the timeline lane, the composer, and ChatCanvas's width probe. */
+/* The room a chat has for itself, without the panels beside it. */
+.chat-pane {
+  container-type: inline-size;
+}
+
+/* Chat width setting. --chat-content-max-width sizes the timeline lane, the composer, and
+   ChatCanvas's width probe. Comfortable takes a share of a large pane, in steps so text does not
+   wrap anew in every frame of a sliding panel. Each lane resolves cqi itself, so no other size
+   container may stand between it and the pane. */
+:root[data-chat-width="comfortable"] .chat-pane {
+  --chat-content-max-width: clamp(46rem, round(55cqi - 1rem, 5rem) + 1rem, 56rem);
+}
+
 :root[data-chat-width="wide"] {
   --chat-content-max-width: 72rem;
 }

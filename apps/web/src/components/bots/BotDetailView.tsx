@@ -1205,7 +1205,7 @@ ${starter}`,
             <SwarmWorkflowsDisabled environmentId={environmentId} />
           )
         ) : (
-          <>
+          <div className="chat-pane flex min-h-0 flex-1 flex-col">
             {tasksQuery.isPending && tasksQuery.data === null ? (
               <div className="flex min-h-0 flex-1 items-center justify-center px-5 sm:px-6">
                 <Spinner size="sm" />
@@ -1436,7 +1436,7 @@ ${starter}`,
                 />
               </div>
             </div>
-          </>
+          </div>
         )}
       </div>
       {workPanel === null ? null : isInlinePanel ? (
