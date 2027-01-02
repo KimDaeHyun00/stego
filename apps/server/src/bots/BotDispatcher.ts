@@ -81,6 +81,7 @@ import {
   isPassingFailure,
   makeBotGuardrailService,
 } from "./BotGuardrailService.ts";
+import { routineOfTask } from "./botRoutineRow.ts";
 import * as BotKnowledge from "./BotKnowledge.ts";
 import * as BotTaskInputs from "./BotTaskInputs.ts";
 import * as LiveSwarmStore from "../swarm/LiveSwarmStore.ts";
@@ -496,6 +497,7 @@ const make = Effect.gen(function* () {
         reviewRound: row.review_round,
         ...(row.review_for_task_id === null ? {} : { reviewForTaskId: row.review_for_task_id }),
         ...(row.continues_task_id === null ? {} : { continuesTaskId: row.continues_task_id }),
+        ...routineOfTask(row.task_id),
         ...(row.model_selection_json === null
           ? {}
           : { modelSelection: yield* decodeNullOrModelSelectionJson(row.model_selection_json) }),
@@ -972,6 +974,37 @@ const make = Effect.gen(function* () {
     };
   });
 
+  /** The routine that started a task, and whose words its instruction is. */
+  const routineOf = Effect.fn("BotDispatcher.routineOf")(function* (task: BotTask) {
+    if (task.routineId === undefined) return undefined;
+    const [row] = yield* sql<{
+      readonly name: string;
+      readonly instruction: string;
+      readonly written_by_bot: number;
+    }>`
+      SELECT name, instruction, written_by_bot
+      FROM bot_routines
+      WHERE routine_id = ${task.routineId}
+    `.pipe(
+      NodeSqliteClient.readOnly,
+      Effect.mapError((cause) =>
+        botError("Could not load the routine of a bot task.", {
+          botId: task.botId,
+          taskId: task.id,
+          cause,
+        }),
+      ),
+    );
+    // It may have been rewritten or removed while this run waited in the queue.
+    const writer: "owner" | "bot" | null =
+      row === undefined || row.instruction !== task.prompt
+        ? null
+        : row.written_by_bot === 0
+          ? "owner"
+          : "bot";
+    return { id: task.routineId, name: row?.name ?? null, writer };
+  });
+
   const dispatchTask = Effect.fn("BotDispatcher.dispatchTask")(function* (bot: Bot, task: BotTask) {
     const mode = task.status === "planning" ? ("plan" as const) : ("execute" as const);
     // The bot's configured mode governs every dispatch, conversation included, not just the first
@@ -994,6 +1027,7 @@ const make = Effect.gen(function* () {
       task.prompt,
     );
     const project = yield* projects.getById(bot.projectId).pipe(Effect.orElseSucceed(Option.none));
+    const routine = yield* routineOf(task);
     // The owner's own provider command goes out bare: inside the operating input it is only text.
     const nativeCommand =
       mode === "execute" &&
@@ -1004,6 +1038,7 @@ const make = Effect.gen(function* () {
       task.delegatedByTaskId === undefined &&
       task.reportForTaskId === undefined &&
       task.continuesTaskId === undefined &&
+      (routine === undefined || routine.writer === "owner") &&
       isNativeBotCommand(
         { text: task.prompt, attachments: task.attachments },
         yield* providerRegistry.getProviders,
@@ -1152,7 +1187,9 @@ const make = Effect.gen(function* () {
                       : {}),
                   } as const),
             )
-          : ({ kind: "owner" } as const);
+          : routine === undefined
+            ? ({ kind: "owner" } as const)
+            : ({ kind: "routine", ...routine } as const);
     const assignment =
       task.continuesTaskId === undefined ? undefined : yield* lineageBot(task.continuesTaskId);
     const answersTo =

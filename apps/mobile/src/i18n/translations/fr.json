@@ -6104,6 +6104,8 @@
   ],
   "99cadc030df0ce1d": "Élément à retenir suggéré",
   "9e6c2bacd699433c": "Tentative de suggestion d’un élément à retenir",
+  "bee5ffe174ab7980": "Routines mises à jour",
+  "248c5c584d28b549": "Tentative de mise à jour des routines",
   "e0cb838355331a39": [
     [
       "count",
@@ -10466,6 +10468,34 @@
       }
     ]
   ],
+  "209fe6519e409851": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Routines vérifiées",
+        "declined": "Refus de vérifier les routines",
+        "failed": "Impossible de vérifier les routines",
+        "inProgress": "Vérification des routines",
+        "other": "Vérification des routines",
+        "stopped": "Arrêt de la vérification des routines"
+      }
+    ]
+  ],
+  "f83d4e0e61741eff": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Routines mises à jour",
+        "declined": "Refus de mettre à jour les routines",
+        "failed": "Impossible de mettre à jour les routines",
+        "inProgress": "Mise à jour des routines",
+        "other": "Mise à jour des routines",
+        "stopped": "Arrêt de la mise à jour des routines"
+      }
+    ]
+  ],
   "b6e1500072bdc2bd": [
     [
       "status",
@@ -10856,6 +10886,8 @@
   "c06b8f2357dcddf1": "Vérifier le travail des bots",
   "501efd52e1ee6a93": "Proposer de nouveaux bots",
   "56717b15424a50e8": "Suggérer un élément à retenir",
+  "52665a38a69a2650": "Vérifier les routines",
+  "839544cd3e98f76a": "Mettre à jour les routines",
   "b77bd7bdd63ad5e9": "Démarrer un Swarm",
   "5549d947fd0d0fac": "Publier sur le tableau du Swarm",
   "2ae3aa2e2b0761c0": "Lire le tableau du Swarm",

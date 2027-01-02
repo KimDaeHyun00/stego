@@ -487,6 +487,7 @@ const make = Effect.gen(function* () {
     if (
       task.delegatedByTaskId !== undefined ||
       task.reportForTaskId !== undefined ||
+      task.routineId !== undefined ||
       task.kind === "review" ||
       notes.length === 0 ||
       notes.some((note) => note.length < 2 || !message.includes(note))

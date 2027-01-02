@@ -19,6 +19,7 @@ import {
   type Bot,
   type BotHireMember,
   BotId,
+  type BotRoutine,
   type BotTask,
   hireMembers,
   ORCHESTRATOR_MCP_BOT_SEND_NEXT,
@@ -27,6 +28,10 @@ import {
   type OrchestratorMcpBotLearnInput,
   type OrchestratorMcpBotLearnResult,
   type OrchestratorMcpBotListResult,
+  type OrchestratorMcpBotRoutine,
+  type OrchestratorMcpBotRoutinesResult,
+  type OrchestratorMcpBotScheduleInput,
+  type OrchestratorMcpBotScheduleResult,
   type OrchestratorMcpBotSendInput,
   type OrchestratorMcpBotSendResult,
   type OrchestratorMcpBotTasksResult,
@@ -133,7 +138,8 @@ import {
   runOutcome,
 } from "../orchestration-v2/RestartBackgroundNote.ts";
 import { BOT_ROLE_TITLE } from "../bots/botPreamble.ts";
-import { botReaches } from "../bots/botReach.ts";
+import { botLeads, botReaches } from "../bots/botReach.ts";
+import * as BotRoutineService from "../bots/BotRoutineService.ts";
 import * as BotService from "../bots/BotService.ts";
 import { turnOrder } from "../bots/turnOrder.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
@@ -145,6 +151,7 @@ import { isSnoozed } from "../orchestration-v2/ThreadSettlementService.ts";
 import { userFacingDispatchErrorMessage } from "../orchestration-v2/UserFacingErrors.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
+import { isSameSchedule } from "../scheduledTasks/Schedule.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import {
@@ -192,6 +199,9 @@ const SECRET_REQUEST_STEER_DELIVERY_WAIT_MS = 500;
 const MAX_LISTED_TASKS = 10;
 /** Hand-offs in a row that got nothing done before bots have to stop passing the work around. */
 const MAX_EMPTY_BOT_HANDOFFS = 20;
+/** What one bot may keep running by itself. Each run is a whole turn on the owner's account. */
+const MAX_BOT_ROUTINES = 20;
+const MIN_BOT_ROUTINE_INTERVAL_MS = 5 * 60 * 1_000;
 const MAX_DELEGATION_DEPTH = 3;
 const MAX_RUNNING_DELEGATES = 8;
 const BOT_LEARN_NEXT: Record<OrchestratorMcpBotLearnResult["status"], string> = {
@@ -281,6 +291,13 @@ export interface OrchestratorMcpServiceShape {
     scope: McpInvocationScope,
     input: OrchestratorMcpBotLearnInput,
   ) => Effect.Effect<OrchestratorMcpBotLearnResult, OrchestratorMcpFailure>;
+  readonly botRoutines: (
+    scope: McpInvocationScope,
+  ) => Effect.Effect<OrchestratorMcpBotRoutinesResult, OrchestratorMcpFailure>;
+  readonly botSchedule: (
+    scope: McpInvocationScope,
+    input: OrchestratorMcpBotScheduleInput,
+  ) => Effect.Effect<OrchestratorMcpBotScheduleResult, OrchestratorMcpFailure>;
   /** The selection a target names, resolved and refused as for a task the caller delegates. */
   readonly resolveModelTarget: (
     scope: McpInvocationScope,
@@ -402,6 +419,39 @@ function scheduledTaskSummary(task: ScheduledTask, mayRun: boolean): Orchestrato
     ...(task.blockedByPolicy === undefined ? {} : { blockedByPolicy: task.blockedByPolicy }),
   };
 }
+
+const localNow = DateTime.withCurrentZoneLocal(DateTime.nowInCurrentZone);
+
+/** In words: a model that works out a weekday or an offset by itself often gets it wrong. */
+const timeInWords = (time: DateTime.Zoned): string =>
+  `${DateTime.format(time, { locale: "en-US", weekday: "long" })} ${DateTime.format(time, { locale: "sv-SE", dateStyle: "short", timeStyle: "short" })} (${DateTime.zoneToString(time.zone)})`;
+
+const describeRoutine = (
+  routine: BotRoutine,
+  bot: Bot,
+  { zone }: DateTime.Zoned,
+): OrchestratorMcpBotRoutine => ({
+  routineId: routine.id,
+  botId: bot.id,
+  botName: bot.name,
+  name: routine.name,
+  instruction: routine.instruction,
+  schedule: routine.schedule,
+  enabled: routine.enabled,
+  nextRun:
+    routine.nextRunAt === null
+      ? null
+      : timeInWords(DateTime.setZone(DateTime.makeUnsafe(routine.nextRunAt), zone)),
+});
+
+const routineNext = ({ enabled, nextRunAt }: BotRoutine): string =>
+  nextRunAt !== null
+    ? "It runs by itself from now on, and nobody has to press anything. Tell the owner in one sentence what it does and when it first runs."
+    : enabled
+      ? "Its one time is over, so it does not run again. Give it a new `schedule` if it should."
+      : "It is paused, and does not run until it is turned on again.";
+
+const comparableName = (name: string): string => name.normalize("NFKC").trim().toLowerCase();
 
 /**
  * Large catalogs (OpenCode, Cursor, Pi) can list hundreds of models, so agents
@@ -1546,6 +1596,7 @@ const make = Effect.gen(function* () {
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const remoteDelegation = yield* RemoteDelegation.RemoteDelegation;
   const bots = yield* BotService.BotService;
+  const routines = yield* BotRoutineService.BotRoutineService;
 
   const requireProject = (projectId: ProjectId) =>
     projects.getById(projectId).pipe(
@@ -2829,6 +2880,36 @@ const make = Effect.gen(function* () {
     return occupying.sort((a, b) => b.ordinal - a.ordinal)[0];
   });
 
+  /** Work that one bot gives another must not reach tools the first one was kept from. */
+  const requireNoWiderAccess = Effect.fn("OrchestratorMcpService.requireNoWiderAccess")(function* (
+    callerBot: Bot,
+    target: Bot,
+  ) {
+    const settings = yield* loadSettings;
+    const widenedAccess = widenedMcpServerAccess(
+      resolveProjectSettings(settings, target.projectId).settings.mcpServers,
+      callerBot.id,
+      target.id,
+    );
+    if (widenedAccess.length > 0) {
+      return yield* failure(
+        "capability_denied",
+        `${target.name} can use MCP server${widenedAccess.length === 1 ? "" : "s"} ${widenedAccess.join(", ")} that ${callerBot.name} cannot. Delegating this work would widen its MCP access; ask the owner to change the server bot access or pick another teammate.`,
+      );
+    }
+  });
+
+  /** A run that lands in a bot's own thread has no task there, so its chat would not show it. */
+  const refuseScheduledRunsInBotChat = (scope: McpInvocationScope) =>
+    scope.thread?.botId === undefined || scope.thread.swarm !== undefined
+      ? Effect.void
+      : Effect.fail(
+          failure(
+            "invalid_request",
+            "The owner would not see such a run in this chat. Set up a routine with `bot_schedule` instead.",
+          ),
+        );
+
   const projectTitles = (inProjects: ReadonlyArray<Pick<Bot, "projectId">>) =>
     projects
       .listShells({ projectIds: [...new Set(inProjects.map(({ projectId }) => projectId))] })
@@ -2967,18 +3048,7 @@ const make = Effect.gen(function* () {
           `The last ${MAX_EMPTY_BOT_HANDOFFS} hand-offs of this work got nothing done: each failed, was stopped or was only words. Do it yourself in this turn, or tell the owner what is in the way.`,
         );
       }
-      const settings = yield* loadSettings;
-      const widenedAccess = widenedMcpServerAccess(
-        resolveProjectSettings(settings, target.projectId).settings.mcpServers,
-        callerBot.id,
-        target.id,
-      );
-      if (widenedAccess.length > 0) {
-        return yield* failure(
-          "capability_denied",
-          `${target.name} can use MCP server${widenedAccess.length === 1 ? "" : "s"} ${widenedAccess.join(", ")} that ${callerBot.name} cannot. Delegating this work would widen its MCP access; ask the owner to change the server bot access or pick another teammate.`,
-        );
-      }
+      yield* requireNoWiderAccess(callerBot, target);
       const delegated = yield* bots
         .delegateTask({
           targetBotId: target.id,
@@ -3073,11 +3143,12 @@ const make = Effect.gen(function* () {
               : `No proposal with this id is open. Open: ${own.join(", ")}.`,
           );
         }
-        // What the owner wrote before the card was there is no answer to it, and a report or
-        // another bot's assignment is not the owner at all.
+        // What the owner wrote before the card was there is no answer to it, and a report, a
+        // routine or another bot's assignment is not the owner at all.
         const ownersAnswer =
           sourceTask.delegatedByTaskId === undefined &&
           sourceTask.reportForTaskId === undefined &&
+          sourceTask.routineId === undefined &&
           sourceTask.kind !== "review" &&
           sourceTask.createdAt > proposal.createdAt;
         if (proposal.botId !== callerBot.id || !ownersAnswer) {
@@ -3212,6 +3283,182 @@ const make = Effect.gen(function* () {
       return { status, next: BOT_LEARN_NEXT[status] };
     }),
 
+    botRoutines: Effect.fn("OrchestratorMcpService.botRoutines")(function* (scope) {
+      const { callerBot, roster } = yield* requireBotCaller(scope);
+      const now = yield* localNow;
+      const found = yield* bots.listRoutines().pipe(Effect.mapError(botFailure));
+      return {
+        now: timeInWords(now),
+        routines: found.flatMap((routine) => {
+          const bot = roster.find(({ id }) => id === routine.botId);
+          return bot !== undefined &&
+            (bot.id === callerBot.id || (bot.archivedAt === null && botLeads(callerBot, bot)))
+            ? [describeRoutine(routine, bot, now)]
+            : [];
+        }),
+      };
+    }),
+
+    botSchedule: Effect.fn("OrchestratorMcpService.botSchedule")(function* (scope, input) {
+      const { callerBot, roster } = yield* requireBotCaller(scope);
+      const task = yield* callingBotTask(scope, callerBot.id);
+      if (task === undefined || task.kind === "review") {
+        return yield* failure(
+          "invalid_request",
+          "No routine can be set up from here. Only your chats and tasks take this call.",
+        );
+      }
+      if (task.status === "planning") {
+        return yield* failure(
+          "invalid_request",
+          "This turn only plans. Put the routine into the plan, and set it up once the owner approved that.",
+        );
+      }
+      const now = yield* localNow;
+      const found = yield* bots.listRoutines().pipe(Effect.mapError(botFailure));
+      const existing = found.find(({ id }) => id === input.routineId);
+      if (input.routineId !== undefined && existing === undefined) {
+        return yield* failure(
+          "invalid_request",
+          `There is no routine ${input.routineId}. \`bot_routines\` lists what there is.`,
+        );
+      }
+      const botId = existing?.botId ?? input.botId ?? callerBot.id;
+      const bot = roster.find(({ id }) => id === botId);
+      if (bot === undefined) {
+        return yield* failure(
+          "bot_not_found",
+          `Bot ${botId} was not found. Call bot_list for the current roster and use one of its ids.`,
+        );
+      }
+      const own = bot.id === callerBot.id;
+      if (!own && !botLeads(callerBot, bot)) {
+        return yield* failure(
+          "capability_denied",
+          `You do not lead ${bot.name}, so its routines are not yours to set up. Ask ${bot.name} with \`bot_send\`, or tell the owner.`,
+        );
+      }
+      if (bot.archivedAt !== null) {
+        return yield* failure(
+          "bot_unavailable",
+          `${bot.name} is archived, and nothing of it runs until the owner unarchives it.`,
+        );
+      }
+      if (input.botId !== undefined && input.botId !== bot.id) {
+        return yield* failure(
+          "invalid_request",
+          "A routine stays with its bot. Remove this one and set up a new one there.",
+        );
+      }
+      if (input.remove === true) {
+        if (existing === undefined) {
+          return yield* failure(
+            "invalid_request",
+            "Pass the `routineId` of the one to remove. `bot_routines` lists them.",
+          );
+        }
+        yield* routines.delete({ id: existing.id }).pipe(Effect.mapError(botFailure));
+        return {
+          status: "removed",
+          routine: describeRoutine({ ...existing, enabled: false, nextRunAt: null }, bot, now),
+          next: "It is gone and never runs again. If the owner wants it back, set it up again from what stands here.",
+        };
+      }
+      const name = input.name ?? existing?.name;
+      const instruction = input.instruction ?? existing?.instruction;
+      const schedule = input.schedule ?? existing?.schedule;
+      if (name === undefined || instruction === undefined || schedule === undefined) {
+        return yield* failure(
+          "invalid_request",
+          "A new routine needs `name`, `instruction` and `schedule`. To change one, pass its `routineId` from `bot_routines`.",
+        );
+      }
+      if (
+        existing !== undefined &&
+        input.name === undefined &&
+        input.instruction === undefined &&
+        input.schedule === undefined &&
+        input.enabled === undefined
+      ) {
+        return yield* failure(
+          "invalid_request",
+          "Say what changes: `name`, `instruction`, `schedule`, `enabled` (false pauses it) or `remove`.",
+        );
+      }
+      if (
+        input.schedule?.type === "interval" &&
+        input.schedule.everyMs < MIN_BOT_ROUTINE_INTERVAL_MS
+      ) {
+        return yield* failure(
+          "invalid_request",
+          "`everyMs` counts milliseconds, and every five minutes (300000) is the shortest.",
+        );
+      }
+      if (
+        input.schedule?.type === "once" &&
+        Date.parse(input.schedule.runAt) <= DateTime.toEpochMillis(now)
+      ) {
+        return yield* failure(
+          "invalid_request",
+          `That time is over: it is ${timeInWords(now)} now. Pass a later \`runAt\`.`,
+        );
+      }
+      if (existing === undefined) {
+        // A run that plants more runs would go on without anyone having asked for it.
+        if (task.routineId !== undefined) {
+          return yield* failure(
+            "invalid_request",
+            `This turn is the run of a routine, and its schedule takes care of the next time. To run it at other times, change ${task.routineId}. A new one you can only offer to the owner.`,
+          );
+        }
+        const kept = found.filter((routine) => routine.botId === bot.id);
+        const twin = kept.find((routine) => comparableName(routine.name) === comparableName(name));
+        if (
+          twin !== undefined &&
+          twin.instruction === instruction &&
+          isSameSchedule(twin.schedule, schedule)
+        ) {
+          return {
+            status: "unchanged",
+            routine: describeRoutine(twin, bot, now),
+            next: `It was there already, just like this. ${routineNext(twin)}`,
+          };
+        }
+        if (twin !== undefined) {
+          return yield* failure(
+            "invalid_request",
+            `${own ? "You have" : `${bot.name} has`} a routine with this name already. Pass \`routineId\` ${twin.id} to change it, or choose another name.`,
+          );
+        }
+        const live = kept.filter((routine) => routine.nextRunAt !== null || !routine.enabled);
+        if (live.length >= MAX_BOT_ROUTINES) {
+          return yield* failure(
+            "invalid_request",
+            `${own ? "You have" : `${bot.name} has`} ${live.length} routines, and there cannot be more. Change or remove one that the owner no longer needs.`,
+          );
+        }
+      }
+      if (!own && input.instruction !== undefined) yield* requireNoWiderAccess(callerBot, bot);
+      const { routine } = yield* routines
+        .upsert(
+          {
+            ...(existing === undefined ? {} : { id: existing.id }),
+            botId: bot.id,
+            name,
+            instruction,
+            schedule,
+            enabled: input.enabled ?? existing?.enabled ?? true,
+          },
+          task.id,
+        )
+        .pipe(Effect.mapError(botFailure));
+      return {
+        status: "saved",
+        routine: describeRoutine(routine, bot, now),
+        next: routineNext(routine),
+      };
+    }),
+
     scheduleTask: Effect.fn("OrchestratorMcpService.scheduleTask")(function* (scope, input) {
       const { parent, limits } = yield* loadCaller(scope, ["runs"]);
       const projectId = yield* resolveProjectTarget(parent, input.projectId);
@@ -3228,6 +3475,7 @@ const make = Effect.gen(function* () {
             : "bindToCurrentThread binds to this thread, which belongs to a different project.",
         );
       }
+      if (bindToCurrentThread) yield* refuseScheduledRunsInBotChat(scope);
       const modelSelection =
         parent?.thread.modelSelection ?? (yield* projectDefaultModelSelection(project));
       const derivedTitle = promptTitle(input.prompt);
@@ -3324,6 +3572,7 @@ const make = Effect.gen(function* () {
               : "bindToCurrentThread binds to this thread, which belongs to a different project.",
           );
         }
+        if (input.bindToCurrentThread === true) yield* refuseScheduledRunsInBotChat(scope);
         // A save keeps a bound thread unless the task goes back to new threads, so this pair
         // would leave runs in the old thread.
         if (
@@ -4882,4 +5131,5 @@ export const layer: Layer.Layer<
   | ServerSettings.ServerSettingsService
   | RemoteDelegation.RemoteDelegation
   | BotService.BotService
+  | BotRoutineService.BotRoutineService
 > = Layer.effect(OrchestratorMcpService, make);

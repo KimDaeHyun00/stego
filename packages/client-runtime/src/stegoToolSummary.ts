@@ -1239,6 +1239,12 @@ export function summarizeT3ToolCalls(
         : resolve(msg`Tried to suggest something to keep`);
       break;
     }
+    case "bot-routine": {
+      label = done
+        ? resolve(msg`Updated the routines`)
+        : resolve(msg`Tried to update the routines`);
+      break;
+    }
     case "swarm": {
       const count = selected.length;
       label = done

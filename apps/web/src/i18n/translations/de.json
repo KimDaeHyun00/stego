@@ -1421,6 +1421,8 @@
   ],
   "99cadc030df0ce1d": "Etwas zum Merken vorgeschlagen",
   "9e6c2bacd699433c": "Versucht, etwas zum Merken vorzuschlagen",
+  "bee5ffe174ab7980": "Routinen aktualisiert",
+  "248c5c584d28b549": "Versucht, die Routinen zu aktualisieren",
   "e0cb838355331a39": [
     [
       "count",
@@ -5850,6 +5852,34 @@
       }
     ]
   ],
+  "209fe6519e409851": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Routinen geprüft",
+        "declined": "Prüfen der Routinen abgelehnt",
+        "failed": "Routinen konnten nicht geprüft werden",
+        "inProgress": "Routinen werden geprüft",
+        "other": "Routinen werden geprüft",
+        "stopped": "Prüfen der Routinen abgebrochen"
+      }
+    ]
+  ],
+  "f83d4e0e61741eff": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Routinen aktualisiert",
+        "declined": "Aktualisieren der Routinen abgelehnt",
+        "failed": "Routinen konnten nicht aktualisiert werden",
+        "inProgress": "Routinen werden aktualisiert",
+        "other": "Routinen werden aktualisiert",
+        "stopped": "Aktualisieren der Routinen abgebrochen"
+      }
+    ]
+  ],
   "b6e1500072bdc2bd": [
     [
       "status",
@@ -6260,6 +6290,8 @@
   "c06b8f2357dcddf1": "Arbeit der Bots prüfen",
   "501efd52e1ee6a93": "Neue Bots vorschlagen",
   "56717b15424a50e8": "Etwas zum Merken vorschlagen",
+  "52665a38a69a2650": "Routinen prüfen",
+  "839544cd3e98f76a": "Routinen aktualisieren",
   "b77bd7bdd63ad5e9": "Swarm starten",
   "5549d947fd0d0fac": "Auf dem Board des Swarms posten",
   "2ae3aa2e2b0761c0": "Board des Swarms lesen",
@@ -9902,6 +9934,9 @@
   "d443381056a9f613": "Leitet alle Projekte. Du sprichst nur mit einem Bot.",
   "420628fd6f57c528": "Organigramm",
   "03919bf9cf3b76b9": "Ziehe eine Karte auf eine andere oder klicke sie mit der rechten Maustaste an, um einen Bot zu verschieben.",
+  "5e86ed2338772555": "Routinen",
+  "25058ad50d935408": "Routine",
+  "ce20acdd29418dee": ["Routine ", ["name"], " öffnen"],
   "7fac62d6ff31a6b3": [
     ["host"],
     " ist nicht angemeldet, daher kann dieser Bot noch keine Pull Requests oder Issues lesen."
@@ -10023,6 +10058,7 @@
   "3efe9450d1a16066": "Neuer Kontext konnte nicht gestartet werden.",
   "e594d05ee1506071": "Neuer Kontext gestartet",
   "a7a269be80880e5b": ["Die nächste Nachricht an ", ["bot"], " öffnet einen neuen Thread."],
+  "72c34410e07595b7": "Die Routine konnte nicht ausgeführt werden.",
   "967379e24f7b176b": "Workflows aktivieren, um Swarm zu nutzen",
   "0b92c30299789863": "Swarms nutzen die Hintergrund-Workflow-Engine von Stego, um Aufgaben zu planen, mehrere Agenten parallel auszuführen und Schritte fortzusetzen. Auf diesem Server ist sie derzeit deaktiviert.",
   "c163e3cd422163ee": "Swarms nutzen die Hintergrund-Workflow-Engine von Stego, um Aufgaben zu planen, mehrere Agenten parallel auszuführen und Schritte fortzusetzen. Aktiviere sie unter Einstellungen → Labs → Workflows.",
@@ -10457,7 +10493,6 @@
   "dcb200a3781ed48b": "Aktiv",
   "4f7ea0cbd22eaf0e": "Die Routine konnte nicht gespeichert werden.",
   "bf501e8ad682bae4": "Die Routine konnte nicht gelöscht werden.",
-  "72c34410e07595b7": "Die Routine konnte nicht ausgeführt werden.",
   "55cc028bbade2a8f": "Ausführung eingereiht",
   "c822644918042b5b": [["Die Anweisung liegt in der Warteschlange von ", ["_gt_1"], "."]],
   "3bb6704f3e6b6dd8": "Beschreibe, was dieser Bot tun soll.",
@@ -10481,8 +10516,8 @@
   "21d0ab2cb7685f9c": "Nicht jetzt",
   "9907874ad7c7f7d3": "Letzte Ausführung startete nicht",
   "ee29435a561b86a5": "Nicht geplant",
-  "0d72d0f07308f553": [["", ["_gt_1"], " aktivieren"]],
   "709d86689f6886fc": "Die Routine konnte nicht aktualisiert werden.",
+  "0d72d0f07308f553": [["", ["_gt_1"], " aktivieren"]],
   "ae333e1e6cdaba34": "Routinen werden geladen",
   "a8b3010ad8e3d3a9": [
     ["bot"],
@@ -10496,7 +10531,6 @@
   "ee3624f690dee81b": "Jetzt ausführen",
   "4d1c5bb2b01074f8": "Pausieren",
   "cce906b01b3a034a": "Fortsetzen",
-  "5e86ed2338772555": "Routinen",
   "099d460c132df3c5": "Pausiert",
   "00d12a9379981adc": "Abgeschlossen",
   "c88f30b05c0106f7": "Wer soll es machen?",

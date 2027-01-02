@@ -28,6 +28,16 @@ Until all of them are done the bot counts as busy, so your next message waits in
 
 To name a model exactly, type `@` and the first letters of its name. This works in every bot's chat, in the master's chat, and on the bots' start page.
 
+## Let a bot start by itself
+
+Tell a bot when it should do something, for example "Look through GitHub trending every Monday at 9 and tell me what fits us" or "Remind me of the release tomorrow at 3". It sets up a **routine** at once and says when it first runs. There is no button to press. A card under its answer shows the name, the times, and the next run, and its switch pauses the routine. Select the card to change the words or the times yourself.
+
+You change a routine the same way: "Make that Friday at 10", "Not for the next few weeks", or "I don't need that anymore". The master can do this for every bot, and a captain for the bots of its project. The results then appear in the chat of the bot that runs the routine. When you did not ask for something regular but the bot thinks it would help, it offers it first.
+
+Each run starts with the name of its routine above the instruction. Select the name to open the routine. When a run fails, **Try again** starts it once more. Runs wait in line with the bot's other work, and each one uses quota like a message of yours. A bot sets up no more than 20, and none that runs more often than every five minutes.
+
+The bot's settings list all its routines under **Routines**. You can also create one there yourself, and try it with **Test run**. Times follow the clock of the computer that Stego's server runs on.
+
 ## Settle what only you can
 
 Whatever waits for you stands in the master's chat, whichever bot it comes from:

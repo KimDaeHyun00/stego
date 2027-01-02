@@ -1,3 +1,4 @@
+import * as BotRoutineService from "../../bots/BotRoutineService.ts";
 import * as BotService from "../../bots/BotService.ts";
 import * as AssetSigner from "../../assets/AssetSigner.ts";
 import * as DocumentText from "../../provider/DocumentText.ts";
@@ -65,6 +66,7 @@ import * as PeerLinks from "../../peer/PeerLinks.ts";
 const layerOrchestratorToolkit = McpHttpServer.layerOrchestratorToolkit.pipe(
   Layer.provide(Layer.mock(ThreadLaunchService.ThreadLaunchService)({})),
   Layer.provide(Layer.mock(GitVcsDriver.GitVcsDriver)({})),
+  Layer.provide(Layer.mock(BotRoutineService.BotRoutineService)({})),
   Layer.provide(Layer.mock(BotService.BotService)({})),
 );
 

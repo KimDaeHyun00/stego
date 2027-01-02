@@ -1,5 +1,5 @@
 import { scopeThreadRef } from "@stego-dev/client-runtime/environment";
-import type { Bot, BotTask, EnvironmentId } from "@stego-dev/contracts";
+import type { Bot, BotRoutine, BotTask, EnvironmentId } from "@stego-dev/contracts";
 import { replyWithSentMessages } from "@stego-dev/shared/toolOutput";
 import { T, useGT } from "gt-react";
 import { CircleStopIcon } from "lucide-react";
@@ -13,6 +13,7 @@ import { ChildThreadApprovals } from "../chat/ChildThreadApprovals";
 import { MessageCopyButton } from "../chat/MessageCopyButton";
 import { DotMatrix } from "../DotMatrix";
 import { Button } from "../ui/button";
+import { BotTurnRoutines } from "./BotChatRoutines";
 import {
   isLiveTask,
   liveReplyText,
@@ -51,6 +52,7 @@ export type BotTurnHandlers = {
   readonly renderPlan?: ((task: BotTask) => ReactNode) | undefined;
   /** What the bot keeps from this turn, or null. */
   readonly renderLearned?: ((task: BotTask) => ReactNode) | undefined;
+  readonly onOpenRoutine?: ((routine: BotRoutine) => void) | undefined;
 };
 
 function QuietLine({ children }: { readonly children: ReactNode }) {
@@ -136,12 +138,15 @@ export function BotTurn({
   activity,
   waitingOnOwner,
   stopping,
+  routines,
+  roster,
   onReply,
   onRetry,
   onStop,
   onViewWork,
   renderPlan,
   renderLearned,
+  onOpenRoutine,
 }: {
   readonly bot: Bot;
   readonly exchange: BotExchange;
@@ -151,6 +156,9 @@ export function BotTurn({
   readonly activity: BotActivity | undefined;
   readonly waitingOnOwner: boolean;
   readonly stopping: boolean;
+  /** Those the bot set up or changed in this turn, its own and those of bots it leads. */
+  readonly routines: ReadonlyArray<BotRoutine>;
+  readonly roster: ReadonlyArray<Bot>;
 } & BotTurnHandlers) {
   const gt = useGT();
   const live = isLiveTask(task);
@@ -185,6 +193,7 @@ export function BotTurn({
   const settledSilently = !live && text === "";
   const copies = !isWork && task.status === "done" && text !== "";
   const learned = renderLearned?.(task) ?? null;
+  const scheduled = onOpenRoutine !== undefined && routines.length > 0;
   // The composer has a Stop of its own, but gives the place to Send as soon as there are words.
   const stop =
     !live || onStop === undefined || (task.status !== "queued" && task.threadId === null) ? null : (
@@ -253,8 +262,8 @@ export function BotTurn({
           {receipt}
           {copies ? (
             <MessageActions
-              // Beside what was learned, a button that comes and goes would leave a hole in the row.
-              pinned={activity !== undefined || learned !== null}
+              // With something below the reply, a button that comes and goes would leave a hole.
+              pinned={activity !== undefined || learned !== null || scheduled}
               className="absolute -start-1.5 top-full pt-0.5"
             >
               <MessageCopyButton text={text} size="icon-xs" variant="ghost" />
@@ -288,12 +297,22 @@ export function BotTurn({
         // Beside the copy button, which hangs below the reply.
         <div className={cn("max-w-full min-w-0", copies && "-mt-1 ps-6")}>{learned}</div>
       )}
+      {scheduled ? (
+        <BotTurnRoutines
+          environmentId={environmentId}
+          bot={bot}
+          routines={routines}
+          roster={roster}
+          onOpen={onOpenRoutine}
+          // The copy button hangs below the reply.
+          className={copies && learned === null ? "mt-6" : undefined}
+        />
+      ) : null}
       {task.threadId === null ? null : (
         <BotHelpers
           threadRef={scopeThreadRef(environmentId, task.threadId)}
           taskId={task.id}
-          // The copy button hangs below the reply.
-          className={copies && learned === null ? "mt-6" : undefined}
+          className={copies && learned === null && !scheduled ? "mt-6" : undefined}
         />
       )}
       {/* What was set aside shares its thread with the work that goes on meanwhile. */}

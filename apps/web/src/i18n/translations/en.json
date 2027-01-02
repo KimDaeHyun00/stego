@@ -1386,6 +1386,8 @@
   ],
   "99cadc030df0ce1d": "Suggested something to keep",
   "9e6c2bacd699433c": "Tried to suggest something to keep",
+  "bee5ffe174ab7980": "Updated the routines",
+  "248c5c584d28b549": "Tried to update the routines",
   "e0cb838355331a39": [
     [
       "count",
@@ -5701,6 +5703,34 @@
       }
     ]
   ],
+  "209fe6519e409851": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Checked the routines",
+        "declined": "Declined to check the routines",
+        "failed": "Failed to check the routines",
+        "inProgress": "Checking the routines",
+        "other": "Checking the routines",
+        "stopped": "Stopped checking the routines"
+      }
+    ]
+  ],
+  "f83d4e0e61741eff": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Updated the routines",
+        "declined": "Declined to update the routines",
+        "failed": "Failed to update the routines",
+        "inProgress": "Updating the routines",
+        "other": "Updating the routines",
+        "stopped": "Stopped updating the routines"
+      }
+    ]
+  ],
   "b6e1500072bdc2bd": [
     [
       "status",
@@ -6111,6 +6141,8 @@
   "c06b8f2357dcddf1": "Check the bots' work",
   "501efd52e1ee6a93": "Propose new bots",
   "56717b15424a50e8": "Suggest something to keep",
+  "52665a38a69a2650": "Check the routines",
+  "839544cd3e98f76a": "Update the routines",
   "b77bd7bdd63ad5e9": "Start a swarm",
   "5549d947fd0d0fac": "Post on the swarm's board",
   "2ae3aa2e2b0761c0": "Read the swarm's board",
@@ -9680,6 +9712,9 @@
   "d443381056a9f613": "Leads all your projects, so you only talk to one bot.",
   "420628fd6f57c528": "Org chart",
   "03919bf9cf3b76b9": "Drag a card onto another one to move a bot, or right-click it.",
+  "5e86ed2338772555": "Routines",
+  "25058ad50d935408": "Routine",
+  "ce20acdd29418dee": ["Open the routine ", ["name"]],
   "7fac62d6ff31a6b3": [
     ["host"],
     " is not signed in, so this bot can't read pull requests or issues yet."
@@ -9796,6 +9831,7 @@
   "3efe9450d1a16066": "Could not start a fresh context.",
   "e594d05ee1506071": "Started a fresh context",
   "a7a269be80880e5b": ["The next message to ", ["bot"], " will open a clean thread."],
+  "72c34410e07595b7": "Could not run the routine.",
   "967379e24f7b176b": "Turn on Workflows to use Swarm",
   "0b92c30299789863": "Swarms run on Stego's background workflow engine to plan tasks, run multiple agents in parallel, and resume across steps. It is currently off for this server.",
   "c163e3cd422163ee": "Swarms run on Stego's background workflow engine to plan tasks, run multiple agents in parallel, and resume across steps. Turn it on in Settings → Labs → Workflows.",
@@ -10218,7 +10254,6 @@
   "dcb200a3781ed48b": "Active",
   "4f7ea0cbd22eaf0e": "Could not save the routine.",
   "bf501e8ad682bae4": "Could not delete the routine.",
-  "72c34410e07595b7": "Could not run the routine.",
   "55cc028bbade2a8f": "Queued a run",
   "c822644918042b5b": ["The instruction is in ", ["_gt_1"], "'s queue."],
   "3bb6704f3e6b6dd8": "Describe what this bot should do.",
@@ -10242,8 +10277,8 @@
   "21d0ab2cb7685f9c": "Not now",
   "9907874ad7c7f7d3": "Last run did not start",
   "ee29435a561b86a5": "Not scheduled",
-  "0d72d0f07308f553": ["Enable ", ["_gt_1"]],
   "709d86689f6886fc": "Could not update the routine.",
+  "0d72d0f07308f553": ["Enable ", ["_gt_1"]],
   "ae333e1e6cdaba34": "Loading routines",
   "a8b3010ad8e3d3a9": [
     ["bot"],
@@ -10257,7 +10292,6 @@
   "ee3624f690dee81b": "Run now",
   "4d1c5bb2b01074f8": "Pause",
   "cce906b01b3a034a": "Resume",
-  "5e86ed2338772555": "Routines",
   "099d460c132df3c5": "Paused",
   "00d12a9379981adc": "Finished",
   "c88f30b05c0106f7": "Who should do it?",

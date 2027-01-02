@@ -54,6 +54,8 @@ import {
   BOT_TEAM_MAX,
   BotFileKind,
   BotId,
+  BotRoutineId,
+  BotRoutineSchedule,
   BotSkillName,
   BotSuggestionId,
   BotTaskId,
@@ -1355,6 +1357,73 @@ export const OrchestratorMcpBotLearnResult = Schema.Struct({
   next: Schema.String,
 });
 export type OrchestratorMcpBotLearnResult = typeof OrchestratorMcpBotLearnResult.Type;
+
+/** One routine as `bot_routines` and `bot_schedule` return it. */
+export const OrchestratorMcpBotRoutine = Schema.Struct({
+  routineId: BotRoutineId,
+  botId: BotId,
+  botName: Schema.String,
+  name: Schema.String,
+  instruction: Schema.String,
+  schedule: BotRoutineSchedule,
+  enabled: Schema.Boolean,
+  /** In words, by the server's clock. Null while it is paused and once a single run is over. */
+  nextRun: Schema.NullOr(Schema.String),
+});
+export type OrchestratorMcpBotRoutine = typeof OrchestratorMcpBotRoutine.Type;
+
+export const OrchestratorMcpBotRoutinesInput = Schema.Record(Schema.String, Schema.Never);
+export type OrchestratorMcpBotRoutinesInput = typeof OrchestratorMcpBotRoutinesInput.Type;
+
+export const OrchestratorMcpBotRoutinesResult = Schema.Struct({
+  /** The clock every schedule goes by. */
+  now: Schema.String,
+  routines: Schema.Array(OrchestratorMcpBotRoutine),
+});
+export type OrchestratorMcpBotRoutinesResult = typeof OrchestratorMcpBotRoutinesResult.Type;
+
+// Flat, because the top level of a tool's input must be an object.
+export const OrchestratorMcpBotScheduleInput = Schema.Struct({
+  routineId: Schema.optional(BotRoutineId).annotate({
+    description:
+      "The routine to change, from `bot_routines`; what you leave out stays as it is. Leave it out for a new one, which needs `name`, `instruction` and `schedule`.",
+  }),
+  botId: Schema.optional(BotId).annotate({
+    description:
+      "For a new one: whose it is. Default: yours. Another bot, from `bot_list`, only when the owner names it: its runs answer the owner in that bot's own chat, and you do not hear of them.",
+  }),
+  name: Schema.optional(
+    describedText(BOT_SUGGESTION_TITLE_MAX_LENGTH, "A short name in the owner's language."),
+  ),
+  instruction: Schema.optional(
+    describedText(
+      BOT_SUGGESTION_ASK_MAX_LENGTH,
+      "What to do at each run, in the owner's language: what to look at, what is worth telling, and what to do when nothing is. Complete in itself, because this conversation may be forgotten by then. Leave out when it runs and that it repeats.",
+    ),
+  ),
+  schedule: Schema.optional(
+    // OpenCode sends a nested union as JSON text.
+    Schema.Union([BotRoutineSchedule, Schema.fromJsonString(BotRoutineSchedule)]),
+  ).annotate({
+    description:
+      "{type:'fixed_time',timeOfDay:'09:00',weekdays?:[1]} (0 is Sunday, without weekdays every day), {type:'interval',everyMs} (300000 or more) or {type:'once',runAt} (ISO date and time with offset). By the clock that `bot_routines` shows. As rarely as the purpose allows: every run is a full turn on the owner's account.",
+  }),
+  enabled: Schema.optional(Schema.Boolean).annotate({
+    description:
+      "false pauses it, true lets it run again. Turn one on again only when the owner wants it.",
+  }),
+  remove: Schema.optional(Schema.Boolean).annotate({
+    description: "true, with only `routineId`, removes it for good.",
+  }),
+});
+export type OrchestratorMcpBotScheduleInput = typeof OrchestratorMcpBotScheduleInput.Type;
+
+export const OrchestratorMcpBotScheduleResult = Schema.Struct({
+  status: Schema.Literals(["saved", "unchanged", "removed"]),
+  routine: OrchestratorMcpBotRoutine,
+  next: Schema.String,
+});
+export type OrchestratorMcpBotScheduleResult = typeof OrchestratorMcpBotScheduleResult.Type;
 
 /** One task this bot delegated, as `bot_tasks` returns it. */
 export const OrchestratorMcpBotTaskSummary = Schema.Struct({

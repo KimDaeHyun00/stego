@@ -10,3 +10,8 @@ type Placed = Pick<Bot, "role" | "projectId">;
 export const botReaches = (from: Placed, to: Placed): boolean =>
   from.role === "chief" ||
   (to.role === "chief" ? from.role === "master" : from.projectId === to.projectId);
+
+/** Whether a bot answers for the work of another: the chief for everyone's, a captain for its team's. */
+export const botLeads = (from: Placed, to: Placed): boolean =>
+  to.role !== "chief" &&
+  (from.role === "chief" || (from.role === "master" && from.projectId === to.projectId));

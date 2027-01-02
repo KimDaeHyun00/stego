@@ -6059,6 +6059,8 @@
   ],
   "99cadc030df0ce1d": "Etwas zum Merken vorgeschlagen",
   "9e6c2bacd699433c": "Versucht, etwas zum Merken vorzuschlagen",
+  "bee5ffe174ab7980": "Routinen aktualisiert",
+  "248c5c584d28b549": "Versucht, die Routinen zu aktualisieren",
   "e0cb838355331a39": [
     [
       "count",
@@ -10446,6 +10448,34 @@
       }
     ]
   ],
+  "209fe6519e409851": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Routinen geprüft",
+        "declined": "Prüfen der Routinen abgelehnt",
+        "failed": "Routinen konnten nicht geprüft werden",
+        "inProgress": "Routinen werden geprüft",
+        "other": "Routinen werden geprüft",
+        "stopped": "Prüfen der Routinen abgebrochen"
+      }
+    ]
+  ],
+  "f83d4e0e61741eff": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Routinen aktualisiert",
+        "declined": "Aktualisieren der Routinen abgelehnt",
+        "failed": "Routinen konnten nicht aktualisiert werden",
+        "inProgress": "Routinen werden aktualisiert",
+        "other": "Routinen werden aktualisiert",
+        "stopped": "Aktualisieren der Routinen abgebrochen"
+      }
+    ]
+  ],
   "b6e1500072bdc2bd": [
     [
       "status",
@@ -10836,6 +10866,8 @@
   "c06b8f2357dcddf1": "Arbeit der Bots prüfen",
   "501efd52e1ee6a93": "Neue Bots vorschlagen",
   "56717b15424a50e8": "Etwas zum Merken vorschlagen",
+  "52665a38a69a2650": "Routinen prüfen",
+  "839544cd3e98f76a": "Routinen aktualisieren",
   "b77bd7bdd63ad5e9": "Swarm starten",
   "5549d947fd0d0fac": "Auf dem Board des Swarms posten",
   "2ae3aa2e2b0761c0": "Board des Swarms lesen",

@@ -2094,6 +2094,40 @@ const T3_TOOL_SENTENCES: ReadonlyMap<string, T3ToolSentence> = new Map<string, T
     },
   ],
   [
+    "Check\nChecking\nChecked\nthe routines",
+    {
+      detail: ({ status }: { status: string }) =>
+        msg`${select(
+          { status },
+          {
+            inProgress: "Checking the routines",
+            completed: "Checked the routines",
+            failed: "Failed to check the routines",
+            declined: "Declined to check the routines",
+            stopped: "Stopped checking the routines",
+            other: "Checking the routines",
+          },
+        )}`,
+    },
+  ],
+  [
+    "Update\nUpdating\nUpdated\nthe routines",
+    {
+      detail: ({ status }: { status: string }) =>
+        msg`${select(
+          { status },
+          {
+            inProgress: "Updating the routines",
+            completed: "Updated the routines",
+            failed: "Failed to update the routines",
+            declined: "Declined to update the routines",
+            stopped: "Stopped updating the routines",
+            other: "Updating the routines",
+          },
+        )}`,
+    },
+  ],
+  [
     "Propose\nProposing\nProposed\nnew bots",
     {
       detail: ({ status }: { status: string }) =>

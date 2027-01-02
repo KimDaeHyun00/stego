@@ -1,7 +1,7 @@
-// Routines are the owner's recurring instructions to one bot. The service keeps the schedule
-// bookkeeping and, when a slot comes due, enqueues the instruction into the bot's own task
-// queue — the run then rides the serial slot, plan gate, model freeze, and completion receipts
-// like any assigned work, because to the dispatcher it is indistinguishable from it.
+// Routines are recurring instructions to one bot, set up by its owner or by a bot. The service
+// keeps the schedule bookkeeping and, when a slot comes due, enqueues the instruction into the
+// bot's own task queue — the run then rides the serial slot, plan gate, model freeze, and
+// completion receipts like any assigned work.
 import {
   BotError,
   BotId,
@@ -13,6 +13,7 @@ import {
   type BotRoutineSchedule,
   type BotRoutineSetEnabledInput,
   type BotRoutineUpsertInput,
+  type BotTaskId,
 } from "@stego-dev/contracts";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -38,14 +39,17 @@ import {
   BOT_ROUTINE_COLUMNS,
   decodeBotRoutineRow,
   encodeRoutineScheduleJson,
+  routineTaskPrefix,
   type BotRoutineRow,
 } from "./botRoutineRow.ts";
 
 export class BotRoutineService extends Context.Service<
   BotRoutineService,
   {
+    /** `changedIn` is the turn of the bot that saves this; without it the owner does. */
     readonly upsert: (
       input: BotRoutineUpsertInput,
+      changedIn?: BotTaskId,
     ) => Effect.Effect<BotRoutineMutationResult, BotError>;
     readonly setEnabled: (
       input: BotRoutineSetEnabledInput,
@@ -149,7 +153,7 @@ const make = Effect.gen(function* () {
   });
 
   const upsert: BotRoutineService["Service"]["upsert"] = Effect.fn("BotRoutineService.upsert")(
-    function* (input) {
+    function* (input, changedIn) {
       yield* requireActiveBot(input.botId);
       const now = yield* isoNow;
       const zoned = yield* zonedNow;
@@ -190,6 +194,14 @@ const make = Effect.gen(function* () {
         ? computeNextRunAt(input.schedule, input.enabled, zoned)
         : existing.next_run_at;
 
+      const changedInTaskId = changedIn ?? existing?.changed_in_task_id ?? null;
+      const writtenByBot =
+        existing?.instruction === input.instruction
+          ? existing.written_by_bot
+          : changedIn === undefined
+            ? 0
+            : 1;
+
       const id =
         input.id ??
         BotRoutineId.make(`bot-routine:${yield* newUuid("Could not generate routine id.")}`);
@@ -207,6 +219,8 @@ const make = Effect.gen(function* () {
             last_run_status,
             last_run_error,
             run_count,
+            changed_in_task_id,
+            written_by_bot,
             created_at,
             updated_at
           ) VALUES (
@@ -221,6 +235,8 @@ const make = Effect.gen(function* () {
             ${"never"},
             ${null},
             ${0},
+            ${changedInTaskId},
+            ${writtenByBot},
             ${now},
             ${now}
           )
@@ -234,6 +250,8 @@ const make = Effect.gen(function* () {
             enabled = ${input.enabled ? 1 : 0},
             schedule_json = ${scheduleJson},
             next_run_at = ${nextRunAt},
+            changed_in_task_id = ${changedInTaskId},
+            written_by_bot = ${writtenByBot},
             updated_at = ${now}
           WHERE routine_id = ${id}
         `.pipe(Effect.mapError((cause) => routineError("Could not save bot routine.", { cause })));
@@ -295,7 +313,7 @@ const make = Effect.gen(function* () {
   const hasUnfinishedRun = (id: BotRoutineId) =>
     sql`
       SELECT 1 FROM bot_tasks
-      WHERE task_id GLOB ${BotService.routineTaskPrefix(id) + "*"}
+      WHERE task_id GLOB ${routineTaskPrefix(id) + "*"}
         AND status NOT IN ('done', 'failed', 'cancelled')
       LIMIT 1
     `.pipe(

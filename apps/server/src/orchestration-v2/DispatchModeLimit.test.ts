@@ -217,6 +217,7 @@ it.layer(layerTest)("provider pool", (it) => {
               Layer.mock(PoolService.PoolService)({
                 resolveInstance,
                 acquireTurn: () => Effect.void,
+                resolveWhileResting: () => Effect.succeed(null),
               }),
             ),
           );
