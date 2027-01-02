@@ -200,6 +200,7 @@ import {
   emptyProjection,
   threadShellFromProjection,
   ProjectionStoreV2,
+  RPM_RATE_LIMIT_WINDOW_MS,
   type ProjectionRecordField,
   type ProjectionTimelinePage,
   type ProjectionTimelinePageOptions,
@@ -1855,33 +1856,69 @@ const takePoolLeftUsedPercent = Effect.fn("orchestrationV2.takePoolLeftUsedPerce
   },
 );
 
+/**
+ * The account of the pool that takes the turn. While every one of them rests, that is the one of a
+ * turn still running, else the one back first, and `otherAccount` can take a turn that starts now.
+ */
 const resolvePoolModelSelection = Effect.fn("orchestrationV2.resolvePoolModelSelection")(
-  function* (input: { readonly modelSelection: ModelSelection; readonly threadId: string }) {
+  function* (input: {
+    readonly modelSelection: ModelSelection;
+    readonly threadId: string;
+    readonly thread?: Pick<OrchestrationV2AppThread, "projectId" | "modelSelection">;
+    readonly activeRun?: Pick<OrchestrationV2Run, "modelSelection"> | undefined;
+  }): Effect.fn.Return<
+    { readonly selection: ModelSelection; readonly otherAccount: ModelSelection | null },
+    PooldClient.PoolExhausted | ProviderPoolError
+  > {
     const poolId = input.modelSelection.poolId;
-    if (poolId === undefined) return input.modelSelection;
+    if (poolId === undefined) return { selection: input.modelSelection, otherAccount: null };
     const poolService = yield* Effect.serviceOption(PoolService.PoolService);
     if (Option.isNone(poolService)) {
       return yield* new ProviderPoolError({
         detail: `pool '${poolId}' cannot resolve because the pool service is not running`,
       });
     }
-    const resolved = yield* poolService.value.resolveInstance({
-      poolId,
-      threadId: input.threadId,
-      model: input.modelSelection.model,
-    });
-    yield* (
-      poolService.value.acquireTurn?.({
-        instanceId: resolved.instanceId,
+    const { resolveWhileResting } = poolService.value;
+    const { instanceId, otherAccount } = yield* poolService.value
+      .resolveInstance({
+        poolId,
         threadId: input.threadId,
-      }) ?? Effect.void
-    );
-    return {
-      ...input.modelSelection,
-      instanceId: resolved.instanceId,
-    } satisfies ModelSelection;
+        model: input.modelSelection.model,
+      })
+      .pipe(
+        Effect.map((resolved) => ({ instanceId: resolved.instanceId, otherAccount: null })),
+        Effect.catchTags({
+          PoolExhausted: Effect.fnUntraced(function* (exhausted: PooldClient.PoolExhausted) {
+            const resting = yield* (
+              resolveWhileResting?.({
+                selection: input.modelSelection,
+                projectId: input.thread?.projectId ?? null,
+                current: input.thread?.modelSelection ?? input.modelSelection,
+              }) ?? Effect.succeed(null)
+            );
+            if (resting === null) return yield* exhausted;
+            const running = input.activeRun?.modelSelection;
+            const backInMs =
+              (exhausted.nextAvailableAtMs ?? Infinity) -
+              DateTime.toEpochMillis(yield* DateTime.now);
+            return {
+              instanceId: running?.poolId === poolId ? running.instanceId : resting.firstBack,
+              // A few minutes in the same pool beat handing the conversation over.
+              otherAccount: backInMs <= RPM_RATE_LIMIT_WINDOW_MS ? null : resting.otherAccount,
+            };
+          }),
+        }),
+      );
+    yield* poolService.value.acquireTurn?.({ instanceId, threadId: input.threadId }) ?? Effect.void;
+    return { selection: { ...input.modelSelection, instanceId }, otherAccount };
   },
 );
+
+/** Where a turn starts instead of asking accounts that rest. A command stays with its provider. */
+const takesRestingTurn = (
+  pooled: { readonly otherAccount: ModelSelection | null },
+  message: { readonly text: string; readonly attachments: ReadonlyArray<ChatAttachment> },
+) => (isSlashCommand(message) ? null : pooled.otherAccount);
 
 /** Resolve explicit pool selections carried by commands that already know their app thread id. */
 const resolvePoolCommandSelection = Effect.fn("orchestrationV2.resolvePoolCommandSelection")(
@@ -1893,12 +1930,12 @@ const resolvePoolCommandSelection = Effect.fn("orchestrationV2.resolvePoolComman
     }
     const modelSelection = (command as { readonly modelSelection?: ModelSelection }).modelSelection;
     if (modelSelection?.poolId === undefined) return command;
-    const resolved = yield* resolvePoolModelSelection({
+    const { selection } = yield* resolvePoolModelSelection({
       modelSelection,
       threadId: commandThreadId(command),
     });
-    if (resolved.instanceId === modelSelection.instanceId) return command;
-    return { ...command, modelSelection: resolved } as DispatchCommand;
+    if (selection.instanceId === modelSelection.instanceId) return command;
+    return { ...command, modelSelection: selection } as DispatchCommand;
   },
 );
 
@@ -1915,6 +1952,8 @@ function makeLimitSwitchNoticeTurnItem(input: {
   readonly to: ModelSelection;
   readonly poolId: string | undefined;
   readonly chainId: string | undefined;
+  /** Every account of this pool rests, so none of them was asked. */
+  readonly restingPoolId?: string | undefined;
   readonly toDriver: ProviderDriverKind | undefined;
   readonly occurredAt: DateTime.Utc;
 }): Extract<OrchestrationV2TurnItem, { readonly type: "system_notice" }> {
@@ -1959,9 +1998,35 @@ function makeLimitSwitchNoticeTurnItem(input: {
           ? `Rate limit reached on provider account '${input.fromInstanceId}'. Pool '${input.poolId}' continued this thread on provider account '${toInstanceId}'.`
           : input.fromInstanceId === toInstanceId
             ? `The usage limit of '${input.fromModel}' is reached. Continuing with '${input.to.model}' on the same account.`
-            : `Provider account '${input.fromInstanceId}' is out of usage. Continuing this thread on ${toProvider} account '${toInstanceId}'.`,
+            : `${
+                input.restingPoolId === undefined
+                  ? `Provider account '${input.fromInstanceId}'`
+                  : `Every account of pool '${input.restingPoolId}'`
+              } is out of usage. Continuing this thread on ${toProvider} account '${toInstanceId}'.`,
   };
 }
+
+/**
+ * Why a turn starts outside its pool. An agent keeps sending for its own model, so what it sends
+ * next goes the same way without another word.
+ */
+const restingPoolNotice = (input: {
+  readonly from: ModelSelection;
+  readonly to: ModelSelection;
+  readonly createdBy: OrchestrationV2ConversationMessage["createdBy"];
+  readonly runs: ReadonlyArray<OrchestrationV2Run>;
+}) =>
+  input.createdBy !== "user" &&
+  latestExecutedRun(input.runs)?.providerInstanceId === input.to.instanceId
+    ? undefined
+    : {
+        fromInstanceId: input.from.instanceId,
+        fromModel: input.from.model,
+        to: input.to,
+        poolId: undefined,
+        chainId: undefined,
+        restingPoolId: input.from.poolId,
+      };
 
 const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(function* () {
   const checkpointService = yield* CheckpointServiceV2;
@@ -2973,10 +3038,15 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const queuedMessage = projection.messages.find(
         (candidate) => candidate.id === storedQueuedRun.userMessageId,
       );
-      const modelSelection = yield* resolvePoolModelSelection({
+      const pooled = yield* resolvePoolModelSelection({
         modelSelection: queuedRunModelSelection(projection, storedQueuedRun),
         threadId,
+        thread: projection.thread,
       });
+      const elsewhere =
+        queuedMessage === undefined ? null : takesRestingTurn(pooled, queuedMessage);
+      if (elsewhere !== null) yield* releasePoolTurn(threadId);
+      const modelSelection = elsewhere ?? pooled.selection;
       const queuedRun = {
         ...storedQueuedRun,
         modelSelection,
@@ -3581,6 +3651,15 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         fromRuns: coveredRuns,
         to: queuedRun.modelSelection,
       });
+      const restingNotice =
+        elsewhere === null || handoff !== null
+          ? undefined
+          : restingPoolNotice({
+              from: pooled.selection,
+              to: elsewhere,
+              createdBy: queuedMessage.createdBy,
+              runs: projection.runs,
+            });
       const handoffTurnItem: OrchestrationV2TurnItem | null =
         activeHandoff === null
           ? null
@@ -3619,7 +3698,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 ).values(),
               ),
               toModel: queuedRun.modelSelection.model,
-              ...(leftUsedPercent === undefined ? {} : { leftUsedPercent }),
+              ...(elsewhere !== null
+                ? { leftUsedPercent: 100 }
+                : leftUsedPercent === undefined
+                  ? {}
+                  : { leftUsedPercent }),
               strategy: activeHandoff.strategy,
               summary: activeHandoff.summaryText,
             };
@@ -3802,6 +3885,29 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               yield* notificationTasks(threadId, queuedMessage, projection.subagents),
             ),
           },
+          ...(restingNotice === undefined
+            ? []
+            : [
+                {
+                  type: "turn-item.updated" as const,
+                  threadId,
+                  runId: queuedRun.id,
+                  nodeId: rootNodeId,
+                  providerInstanceId: queuedRun.providerInstanceId,
+                  occurredAt: now,
+                  payload: makeLimitSwitchNoticeTurnItem({
+                    ...restingNotice,
+                    idAllocator,
+                    threadId,
+                    runId: queuedRun.id,
+                    nodeId: rootNodeId,
+                    providerThreadId: queuedProviderThread.id,
+                    ordinal: userTurnItem.ordinal + 1,
+                    toDriver: targetAdapter.driver,
+                    occurredAt: now,
+                  }),
+                },
+              ]),
           {
             type: "run.updated",
             threadId,
@@ -8432,10 +8538,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ]);
       projection = applyToProjection(projection, event);
     }
-    let modelSelection = yield* resolvePoolModelSelection({
+    const pooled = yield* resolvePoolModelSelection({
       modelSelection: command.modelSelection ?? projection.thread.modelSelection,
       threadId: command.threadId,
+      thread: projection.thread,
+      activeRun: projection.runs.findLast(isActiveRun),
     });
+    let modelSelection = pooled.selection;
     // Native goal commands must not steer an existing turn.
     const parsedGoalCommand = parseGoalCommand(command);
     const goalCommand =
@@ -9370,6 +9479,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       }
       return;
     }
+    const elsewhere = takesRestingTurn(pooled, command);
+    if (elsewhere !== null) {
+      yield* releasePoolTurn(command.threadId);
+      modelSelection = elsewhere;
+    }
     // A scheduled fresh run is a side conversation, so it must not drop the fork's context.
     const supersedesForkTransfer = freshContext && command.scheduledTaskId === undefined;
     const pendingForkTransfer = supersedesForkTransfer
@@ -9408,7 +9522,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         usageLimitSourceRun.modelSelection.chainId === undefined) &&
       modelSelection.instanceId !== usageLimitSourceRun.providerInstanceId;
     const limitSwitchNotice =
-      usageLimitSourceRun !== undefined && command.modelSelection !== undefined
+      usageLimitSourceRun !== undefined &&
+      command.modelSelection !== undefined &&
+      elsewhere === null
         ? {
             fromInstanceId: usageLimitSourceRun.providerInstanceId,
             fromModel: usageLimitSourceRun.modelSelection.model,
@@ -9421,7 +9537,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 : undefined,
             chainId: chainFailoverNotice ? modelSelection.chainId : undefined,
           }
-        : undefined;
+        : elsewhere === null
+          ? undefined
+          : restingPoolNotice({
+              from: pooled.selection,
+              to: elsewhere,
+              createdBy: command.createdBy,
+              runs: projection.runs,
+            });
     if (
       !modelSelectionsEqual(projection.thread.modelSelection, modelSelection) ||
       projection.thread.providerInstanceId !== modelSelection.instanceId
@@ -11122,7 +11245,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const childThreadId = idAllocator.derive.delegatedTaskThread({
         commandId: command.commandId,
       });
-      const modelSelection = yield* resolvePoolModelSelection({
+      const { selection: modelSelection } = yield* resolvePoolModelSelection({
         modelSelection: command.modelSelection,
         threadId: childThreadId,
       });

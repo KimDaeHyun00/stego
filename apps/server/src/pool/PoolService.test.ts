@@ -399,6 +399,125 @@ describe.skipIf(!binaryExistsAtTestStart && !cargoAvailable)(
         }),
     );
 
+    it.live("rests an account that names no reset for an hour, or until it answers", () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const pools = yield* PoolService.PoolService;
+          const turn = { poolId, threadId: "thread-refused" };
+          const account = { instanceId: instanceWork };
+          const hour = Duration.toMillis(Duration.hours(1));
+          yield* pools.resolveInstance(turn);
+          const nowMs = yield* Clock.currentTimeMillis;
+          yield* pools.reportUsageLimit(account);
+          // Recovery reports the same refusal again and takes it for a limit of a minute.
+          yield* pools.reportRpmLimit(account);
+          const resting = yield* pools.resolveInstance(turn).pipe(Effect.flip);
+          assert(resting._tag === "PoolExhausted");
+          assert.isAtLeast(resting.nextAvailableAtMs ?? 0, nowMs + hour);
+          assert.isBelow(resting.nextAvailableAtMs ?? 0, nowMs + 2 * hour);
+
+          // A turn that was running there when another was refused.
+          yield* pools.reportSuccess(account);
+          assert.equal((yield* pools.resolveInstance(turn)).instanceId, instanceWork);
+
+          // A reset the provider told outlasts such an answer.
+          yield* pools.reportUsageLimit({ ...account, resetAtMs: nowMs + hour });
+          yield* pools.reportSuccess(account);
+          assert.equal(
+            (yield* pools.resolveInstance(turn).pipe(Effect.flip))._tag,
+            "PoolExhausted",
+          );
+        }).pipe(
+          Effect.provide(
+            layerPoolService({
+              ...baseSettings,
+              providerPools: { [poolId]: poolConfig([instanceWork]) },
+            }),
+          ),
+        ),
+      ),
+    );
+
+    it.live(
+      "finds another account while a whole pool rests, unless the user keeps it there",
+      () => {
+        const codex = ProviderDriverKind.make("codex");
+        const account = (id: string, driver: ProviderDriverKind, usedPercent: number) =>
+          ({
+            instanceId: ProviderInstanceId.make(id),
+            driver,
+            enabled: true,
+            installed: true,
+            status: "ready",
+            auth: { status: "authenticated", email: `${id}@example.com` },
+            models: [{ slug: `${driver}-model`, name: "Model", isDefault: true }],
+            usageLimits: {
+              checkedAt: "2026-12-17T00:00:00.000Z",
+              windows: [{ id: "primary", kind: "session", label: "5h", usedPercent }],
+            },
+          }) as unknown as ServerProvider;
+        const getProviders = Effect.succeed([
+          account(instanceDefault, claude, 10),
+          account(instanceWork, claude, 10),
+          account("codex", codex, 40),
+          account("codex_rests", codex, 0),
+        ]);
+        const settings = {
+          ...baseSettings,
+          providerInstances: {
+            ...baseSettings.providerInstances,
+            [ProviderInstanceId.make("codex_rests")]: { driver: codex, config: {} },
+          },
+          providerPools: {
+            ...baseSettings.providerPools,
+            [ProviderPoolId.make("codex-team")]: {
+              ...poolConfig([ProviderInstanceId.make("codex_rests")]),
+              driver: codex,
+            },
+          },
+        };
+        const pool = settings.providerPools[poolId]!;
+        const chain = { enabled: true, returnToPreferred: false, hops: [{ poolId }] };
+        const selection = { instanceId: instanceDefault, model: "claudeAgent-model", poolId };
+        return Effect.forEach(
+          [
+            [{}, ProviderInstanceId.make("codex")],
+            [{ fallbackToAvailableAccounts: false }, undefined],
+            [{ providerPools: { [poolId]: { ...pool, autoFailover: false } } }, undefined],
+            [{ providerFailoverChains: { chain } }, undefined],
+          ] as const,
+          ([overrides, otherAccount]) =>
+            Effect.gen(function* () {
+              const pools = yield* PoolService.PoolService;
+              yield* pools.resolveInstance({ poolId, threadId: "thread-refused" });
+              const nowMs = yield* Clock.currentTimeMillis;
+              yield* pools.reportUsageLimit({
+                instanceId: instanceDefault,
+                resetAtMs: nowMs + 3_600_000,
+              });
+              yield* pools.reportUsageLimit({
+                instanceId: instanceWork,
+                resetAtMs: nowMs + 1_800_000,
+              });
+              yield* pools.reportUsageLimit({ instanceId: ProviderInstanceId.make("codex_rests") });
+              const resting = yield* pools.resolveWhileResting!({
+                selection,
+                projectId: null,
+                current: selection,
+              });
+              assert.equal(resting?.firstBack, instanceWork);
+              assert.equal(resting?.otherAccount?.instanceId, otherAccount);
+            }).pipe(
+              Effect.provide(
+                layerPoolService({ ...settings, ...overrides } as never, getProviders),
+              ),
+              Effect.scoped,
+            ),
+          { discard: true },
+        );
+      },
+    );
+
     it.live("rehydrates cooldown memory from the persisted state file", () =>
       Effect.gen(function* () {
         const soloSettings = {

@@ -246,6 +246,13 @@ describe("the account that work goes on with after a usage limit", () => {
     );
   });
 
+  it("stays on the account the thread is on while that one has room", () => {
+    const stayOn = ProviderInstanceId.make("codex_b");
+    const accounts = [gpt("codex", 100), gpt("codex_c", 20)];
+    expect(next([...accounts, gpt("codex_b", 80)], { stayOn })).toBe("codex_b:gpt-6+options");
+    expect(next([...accounts, gpt("codex_b", 96)], { stayOn })).toBe("codex_c:gpt-6+options");
+  });
+
   it("goes on with the next provider, and with a nearly full one only as the last resort", () => {
     expect(next([gpt("codex", 100), claude("cl", 60), gemini("ag", 0)])).toBe("cl:claude-opus");
     expect(next([gpt("codex", 100), claude("cl", 97), gemini("ag", 40), gemini("ag_b", 10)])).toBe(
