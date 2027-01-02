@@ -1416,8 +1416,12 @@ ${starter}`,
                   canResetContext={canResetBotContext}
                   resettingContext={resettingContext}
                   onResetContext={() => void resetBotContext()}
+                  // Its Stop says that it stops for as long as this work is there, while the one of
+                  // the next work has to sit out the double click.
                   runningTask={
-                    canOperate && interruptingId === null && cancellingId !== stoppable?.id
+                    canOperate &&
+                    (interruptingId === null || interruptingId === stoppable?.id) &&
+                    cancellingId !== stoppable?.id
                       ? stoppable
                       : null
                   }

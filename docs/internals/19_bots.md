@@ -54,6 +54,11 @@ the task's own turn, which it gets when that turn never began or was rolled back
   so `terminalArtifactForRun` ends the task as cancelled when the thread has a `run_interrupt_request`
   from after the turn began. It looks at the whole thread because Stop marks the newest turn, which can
   be a wake that never began.
+- No other work of a bot starts before its turn has ended, so an AI that ignores Stop would hold the bot up
+  for good. A code chat leaves **Force stop** to its reader. For a bot,
+  [`watchBotStops`](../../apps/server/src/bots/botStops.ts) calls `forceStopThread` once ten seconds have
+  passed without an answer, on every stopped thread by itself: helpers get a Stop of their own after their
+  parent's. The chat says "Stopping…" by the same record (`stoppedAtMs`), for `STOPPING_MAX_MS` at most.
 - At a usage limit the bot's own thread moves within its task. The sweep of `UsageLimitRecoveryWorker`
   leaves it alone, so `waitForTerminalRun` calls `UsageLimitRecovery.continuation`. With every account
   full that waits: for room on another one, for the reset, or for an hour where none was named. It gives
@@ -86,7 +91,8 @@ way, so write one to a live task only for that.
   starts that count anew. One that only hung for so long does not.
 - A review follows the same rules, with the model of its own setting. `settleOwed` runs after every start
   that failed and every turn that ended, verdicts before reports. Work left in `reviewing`, or closed there
-  without a report, stands until some other bot happens to wake.
+  without a report, stands until some other bot happens to wake. A review that somebody stopped closes its
+  work unverified. Sent back, the work would start again right after the Stop.
 - Stop ends the wait. A new message, or another model picked for the bot, ends the pause. A provider's own
   command is not sent twice.
 - A broken try is no ending, so `ThreadNotificationCoordinator` is quiet about failed and limited turns of

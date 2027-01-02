@@ -248,7 +248,7 @@ function makeApprovalProjection(input: {
   };
 }
 
-async function mountConversation(tasks: ReadonlyArray<BotTask>) {
+async function mountConversation(tasks: ReadonlyArray<BotTask>, onStop?: (task: BotTask) => void) {
   await page.viewport(800, 800);
   const rootRoute = createRootRoute({
     component: () => (
@@ -258,6 +258,7 @@ async function mountConversation(tasks: ReadonlyArray<BotTask>) {
           conversation={buildBotConversation(tasks, [])}
           tasks={tasks}
           environmentId={environmentId}
+          onStop={onStop}
         />
       </div>
     ),
@@ -534,6 +535,57 @@ describe("BotConversation review rendering", () => {
       ["review", verificationUrl],
     ]);
     await expect.element(screen.getByText("The message is too long.")).toBeVisible();
+  });
+
+  it("says that work is stopping from its Stop on, and not for the Stop of an earlier turn", async () => {
+    using _now = vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-01-01T00:10:05.000Z"));
+    state.projections.clear();
+    const began = DateTime.makeUnsafe("2026-01-01T00:05:00.000Z");
+    const working = (taskId: string, threadId: ThreadId, stoppedAt: string) => {
+      state.projections.set(threadId, {
+        projection: {
+          thread: { id: threadId },
+          runs: [
+            {
+              id: `run:${taskId}`,
+              userMessageId: `bot-task-message:${taskId}`,
+              status: "waiting",
+              requestedAt: began,
+              startedAt: began,
+            },
+          ],
+          turnItems: [
+            {
+              id: `item:stop:${taskId}`,
+              // Words in line behind another turn have their Stop recorded on that one.
+              runId: "run:earlier",
+              type: "run_interrupt_request",
+              status: "completed",
+              startedAt: DateTime.makeUnsafe(stoppedAt),
+            },
+          ],
+          nodes: [],
+          runtimeRequests: [],
+          messages: [],
+          subagents: [],
+        },
+      });
+      return makeTask({
+        id: BotTaskId.make(taskId),
+        status: "active",
+        threadId,
+        completedAt: null,
+      });
+    };
+    const onStop = vi.fn();
+    const going = working("task-going", workThreadId, "2026-01-01T00:04:00.000Z");
+    const stopped = working("task-stopped", reviewThreadId, "2026-01-01T00:10:00.000Z");
+    await using screen = await mountConversation([going, { ...stopped, ordinal: 2 }], onStop);
+
+    await expect.element(screen.getByText("Stopping…").first()).toBeVisible();
+    await expect.element(screen.getByRole("button", { name: "Stopping…" })).toBeDisabled();
+    await userEvent.click(screen.getByRole("button", { name: "Stop this work" }));
+    expect(onStop).toHaveBeenCalledExactlyOnceWith(going);
   });
 
   it("splits legacy appended review feedback out of the user bubble", async () => {

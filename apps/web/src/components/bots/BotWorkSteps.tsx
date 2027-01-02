@@ -171,7 +171,7 @@ function LastRow({
   const waiting = (phase === "waiting" && step === null) || planReady;
   const mark: DotMatrixMark = planReady
     ? "approve"
-    : phase === "waiting"
+    : phase === "waiting" || phase === "stopping"
       ? (step?.mark ?? "answer")
       : task.status === "reviewing"
         ? "scanning"
@@ -186,7 +186,7 @@ function LastRow({
     ? gt`Plan ready for approval`
     : task.status === "reviewing"
       ? gt`Being checked by a fresh reviewer.`
-      : phase === "waiting"
+      : phase === "waiting" || phase === "stopping"
         ? (step?.label ?? gt`Needs you`)
         : task.status === "planning"
           ? gt`Writing a plan`
@@ -220,7 +220,10 @@ function LastRow({
         >
           {label}
         </span>
-        {task.startedAt === null || waiting || task.status === "queued" ? null : (
+        {task.startedAt === null ||
+        waiting ||
+        phase === "stopping" ||
+        task.status === "queued" ? null : (
           <WorkElapsed startedAt={task.startedAt} environmentId={environmentId} />
         )}
       </span>

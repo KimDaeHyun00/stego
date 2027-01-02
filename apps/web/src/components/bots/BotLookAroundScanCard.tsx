@@ -7,6 +7,7 @@ import { T, useGT } from "gt-react";
 import { SquareIcon } from "lucide-react";
 import { useState } from "react";
 
+import { useDeadlinePassed } from "~/hooks/useDeadline";
 import { observeVisibleAnimation } from "~/lib/visibleAnimation";
 import { cn } from "~/lib/utils";
 import { isBotShellActive } from "~/state/bots";
@@ -18,6 +19,7 @@ import type { DotMatrixMark } from "../dotMatrix.logic";
 import { Button } from "../ui/button";
 import { Spinner } from "../ui/spinner";
 import { toastManager } from "../ui/toast";
+import { STOPPING_MAX_MS } from "./BotConversation.logic";
 import { BotLiveText } from "./BotLiveText";
 import { BotRequestCards } from "./BotRequestCards";
 
@@ -39,12 +41,15 @@ export function BotLookAroundScanCard({
   const interruptTurn = useOrchestrationCommand(threadEnvironment.interruptTurn, {
     reportFailure: false,
   });
-  const [interrupting, setInterrupting] = useState(false);
+  const [stoppedAt, setStoppedAt] = useState<number | null>(null);
+  const wentOn = useDeadlinePassed(stoppedAt === null ? null : stoppedAt + STOPPING_MAX_MS);
   const active = isBotShellActive(shell);
+  const stopping = active && stoppedAt !== null && !wentOn;
   const waiting = active && (shell.hasPendingApprovals || shell.hasPendingUserInput);
   const runStatus = shell.latestRun?.status;
-  const status: { readonly mark: DotMatrixMark; readonly label: string } =
-    waiting && shell.hasPendingApprovals
+  const status: { readonly mark: DotMatrixMark; readonly label: string } = stopping
+    ? { mark: "stopped", label: gt`Stopping…` }
+    : waiting && shell.hasPendingApprovals
       ? { mark: "approve", label: gt`Command needs approval` }
       : waiting
         ? { mark: "answer", label: gt`Answer needed` }
@@ -57,15 +62,12 @@ export function BotLookAroundScanCard({
               : { mark: "done", label: gt`Completed` };
 
   const cancelScan = async () => {
-    if (interrupting || !active) return;
-    setInterrupting(true);
-    const result = await interruptTurn({
-      environmentId,
-      input: { threadId: shell.id },
-    }).finally(() => {
-      setInterrupting(false);
-    });
-    if (result._tag !== "Success" && !isAtomCommandInterrupted(result)) {
+    if (stopping || !active) return;
+    setStoppedAt(Date.now());
+    const result = await interruptTurn({ environmentId, input: { threadId: shell.id } });
+    if (result._tag === "Success") return;
+    setStoppedAt(null);
+    if (!isAtomCommandInterrupted(result)) {
       toastManager.add({ type: "error", title: gt`Could not cancel the scan.` });
     }
   };
@@ -123,11 +125,11 @@ export function BotLookAroundScanCard({
             variant="outline"
             size="icon-xs"
             aria-label={gt`Cancel scan`}
-            disabled={interrupting}
-            aria-busy={interrupting}
+            disabled={stopping}
+            aria-busy={stopping}
             onClick={() => void cancelScan()}
           >
-            {interrupting ? <Spinner size="sm" /> : <SquareIcon aria-hidden />}
+            {stopping ? <Spinner size="sm" /> : <SquareIcon aria-hidden />}
           </Button>
         ) : null}
       </div>

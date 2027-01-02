@@ -185,13 +185,14 @@ export function BotTurn({
   const settledSilently = !live && text === "";
   const copies = !isWork && task.status === "done" && text !== "";
   const learned = renderLearned?.(task) ?? null;
+  const isStopping = stopping || turn.phase === "stopping";
   // The composer has a Stop of its own, but gives the place to Send as soon as there are words.
   const stop =
     !live || onStop === undefined || (task.status !== "queued" && task.threadId === null) ? null : (
       <MessageAction
         icon={CircleStopIcon}
-        label={stopping ? gt`Stopping…` : gt`Stop this work`}
-        disabled={stopping}
+        label={isStopping ? gt`Stopping…` : gt`Stop this work`}
+        disabled={isStopping}
         onClick={() => onStop(task)}
       />
     );

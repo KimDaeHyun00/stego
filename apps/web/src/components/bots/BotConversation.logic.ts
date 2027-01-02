@@ -8,9 +8,11 @@ import type {
   OrchestrationV2Run,
   OrchestrationV2Subagent,
   OrchestrationV2ThreadProjection,
+  OrchestrationV2TurnItem,
 } from "@stego-dev/contracts";
 import { completionReceiptDisplay } from "@stego-dev/shared/completionReceipt";
 import { formatModelSlugName } from "@stego-dev/shared/model";
+import * as DateTime from "effect/DateTime";
 
 import type { BotOutgoing } from "~/state/bots";
 import { collapseHarnessPrompt } from "../chat/harnessSlashCommands";
@@ -353,6 +355,30 @@ export function isPlanningRun(
   messages: ReadonlyArray<RunMessage>,
 ): boolean {
   return askedBy(run, runs, messages).endsWith(":plan");
+}
+
+/**
+ * The server ends by force what does not answer Stop: the work after ten seconds, then its helpers
+ * after ten more. Whatever goes on past this is told again, and can be stopped again.
+ */
+export const STOPPING_MAX_MS = 30_000;
+
+/**
+ * When Stop last reached the thread after a run began. The server goes by the thread too: words
+ * in line behind a turn of the thread's own have the Stop recorded on that turn.
+ */
+export function stoppedAtMs(
+  run: Pick<OrchestrationV2Run, "startedAt" | "requestedAt">,
+  turnItems: ReadonlyArray<Pick<OrchestrationV2TurnItem, "type" | "startedAt">>,
+): number | null {
+  const stops = turnItems.flatMap((item) =>
+    item.type === "run_interrupt_request" && item.startedAt !== null
+      ? [DateTime.toEpochMillis(item.startedAt)]
+      : [],
+  );
+  if (stops.length === 0) return null;
+  const last = Math.max(...stops);
+  return last > DateTime.toEpochMillis(run.startedAt ?? run.requestedAt) ? last : null;
 }
 
 /** Who a task's runs handed parts of the work to, each as its newest record says it stands. */
