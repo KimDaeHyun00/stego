@@ -11,6 +11,16 @@ interface NewsEntry {
 // Newest first. A new release adds one entry here and one row to each README table.
 export const NEWS: ReadonlyArray<NewsEntry> = [
   {
+    version: "v0.20.0",
+    date: "2027-01-02",
+    text: {
+      en: "Bots that get past limits and failures by themselves, and always stop when told. Suggested replies in the message box, and a right panel joined to the page.",
+      ko: "사용량 한도와 실패를 스스로 넘기고, 멈추라면 언제나 멈추는 봇. 입력창의 답장 제안, 옆 화면과 이어진 오른쪽 패널.",
+      ja: "上限や失敗を自分で乗り越え、止めればいつでも止まるボット。入力欄の返信の提案、画面とひと続きの右パネル。",
+      zh: "能自己越过用量上限和失败、说停就停的机器人。输入框里的回复建议，与页面连成一体的右侧面板。",
+    },
+  },
+  {
     version: "v0.19.0",
     date: "2027-01-01",
     text: {
