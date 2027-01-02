@@ -3249,6 +3249,8 @@ export const layerWsRpc = (
           Effect.annotateCurrentSpan({ "bot.task_id": input.id }).pipe(
             Effect.andThen(bots.cancelTask(input)),
           ),
+        [WS_METHODS.botsStop]: (input) =>
+          Effect.annotateCurrentSpan({ "bot.id": input.id }).pipe(Effect.andThen(bots.stop(input))),
         [WS_METHODS.botsTasksApprove]: (input) =>
           Effect.annotateCurrentSpan({ "bot.task_id": input.id }).pipe(
             Effect.andThen(bots.approveTask(input)),

@@ -236,6 +236,7 @@ export const make = Effect.gen(function* () {
       botChief: true,
       botPlaces: true,
       botDelete: true,
+      botStop: true,
       botLearning: true,
       workRecord: true,
       suggestedReplies: true,

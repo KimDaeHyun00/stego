@@ -6026,6 +6026,8 @@
       }
     ]
   ],
+  "41d3ce72e843d722": "Stoppade en bots arbete",
+  "b27779dd27c4d890": "Försökte stoppa en bots arbete",
   "99cadc030df0ce1d": "Föreslog något att komma ihåg",
   "9e6c2bacd699433c": "Försökte föreslå något att komma ihåg",
   "bee5ffe174ab7980": "Uppdaterade rutinerna",
@@ -10330,6 +10332,20 @@
       }
     ]
   ],
+  "3844b1a22bd59e90": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Stoppade en bots arbete",
+        "declined": "Avböjde att stoppa en bots arbete",
+        "failed": "Kunde inte stoppa en bots arbete",
+        "inProgress": "Stoppar en bots arbete",
+        "other": "Stoppar en bots arbete",
+        "stopped": "Slutade stoppa en bots arbete"
+      }
+    ]
+  ],
   "89f7c6d44575ab3f": [
     [
       "status",
@@ -10760,6 +10776,7 @@
   "97c920e64027b2bd": "Lista teamets bottar",
   "9ba78d7069de708f": "Ge arbete till en bot",
   "c06b8f2357dcddf1": "Kontrollera bottarnas arbete",
+  "5569831f1ce0d3a5": "Stoppa en bots arbete",
   "501efd52e1ee6a93": "Föreslå nya bottar",
   "56717b15424a50e8": "Föreslå något att komma ihåg",
   "52665a38a69a2650": "Kontrollera rutinerna",

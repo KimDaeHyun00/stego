@@ -1,7 +1,7 @@
 import { scopeThreadRef } from "@stego-dev/client-runtime/environment";
 import type { Bot, BotRoutine, BotTask, EnvironmentId } from "@stego-dev/contracts";
 import { replyWithSentMessages } from "@stego-dev/shared/toolOutput";
-import { T, useGT } from "gt-react";
+import { part, plural, T, useGT } from "gt-react";
 import { CircleStopIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
@@ -19,6 +19,7 @@ import {
   liveReplyText,
   settledReplyText,
   splitLegacyReviewFeedback,
+  stoppedBy,
   type BotExchange,
 } from "./BotConversation.logic";
 import {
@@ -140,6 +141,8 @@ export function BotTurn({
   stopping,
   routines,
   roster,
+  allTasks,
+  partsAtWork,
   onReply,
   onRetry,
   onStop,
@@ -159,6 +162,9 @@ export function BotTurn({
   /** Those the bot set up or changed in this turn, its own and those of bots it leads. */
   readonly routines: ReadonlyArray<BotRoutine>;
   readonly roster: ReadonlyArray<Bot>;
+  readonly allTasks: ReadonlyArray<BotTask>;
+  /** How many other bots have a part of this work. Stop ends those parts too. */
+  readonly partsAtWork: number;
 } & BotTurnHandlers) {
   const gt = useGT();
   const live = isLiveTask(task);
@@ -195,12 +201,25 @@ export function BotTurn({
   const learned = renderLearned?.(task) ?? null;
   const scheduled = onOpenRoutine !== undefined && routines.length > 0;
   const isStopping = stopping || turn.phase === "stopping";
+  const stopper = stoppedBy(task, roster, allTasks);
   // The composer has a Stop of its own, but gives the place to Send as soon as there are words.
   const stop =
     !live || onStop === undefined || (task.status !== "queued" && task.threadId === null) ? null : (
       <MessageAction
         icon={CircleStopIcon}
-        label={isStopping ? gt`Stopping…` : gt`Stop this work`}
+        label={
+          isStopping
+            ? gt`Stopping…`
+            : partsAtWork === 0
+              ? gt`Stop this work`
+              : gt`${plural(
+                  { count: partsAtWork },
+                  {
+                    one: part`Stop this work and what ${{ count: partsAtWork }} other bot does for it`,
+                    other: part`Stop this work and what ${{ count: partsAtWork }} other bots do for it`,
+                  },
+                )}`
+        }
         disabled={isStopping}
         onClick={() => onStop(task)}
       />
@@ -385,7 +404,11 @@ export function BotTurn({
         <div className="flex min-h-6 flex-wrap items-center gap-x-2">
           <QuietLine>
             <DotMatrix mark="stopped" />
-            {gt({ context: "the owner stopped the bot while it was working" })`Stopped`}
+            {stopper === null
+              ? gt({ context: "the owner stopped the bot while it was working" })`Stopped`
+              : gt({
+                  context: "another bot stopped the bot while it was working",
+                })`Stopped by ${{ bot: stopper.name }}`}
           </QuietLine>
           <MessageActions pinned={activity !== undefined}>
             {text === "" ? null : <MessageCopyButton text={text} size="icon-xs" variant="ghost" />}
@@ -399,6 +422,11 @@ export function BotTurn({
               </Button>
             )}
           </MessageActions>
+          {task.stop?.reason == null ? null : (
+            <p className="basis-full ps-6 text-xs leading-5 wrap-anywhere text-muted-foreground">
+              {task.stop.reason}
+            </p>
+          )}
         </div>
       ) : null}
       {settledSilently && task.status === "done" && !isWork ? (

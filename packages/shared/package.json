@@ -344,6 +344,14 @@
       "types": "./src/stegoCommands.ts",
       "import": "./src/stegoCommands.ts"
     },
+    "./botWork": {
+      "types": "./src/botWork.ts",
+      "import": "./src/botWork.ts"
+    },
+    "./stopWord": {
+      "types": "./src/stopWord.ts",
+      "import": "./src/stopWord.ts"
+    },
     "./triagePrompt": {
       "types": "./src/triagePrompt.ts",
       "import": "./src/triagePrompt.ts"

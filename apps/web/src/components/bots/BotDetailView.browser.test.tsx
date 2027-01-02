@@ -60,6 +60,7 @@ const state = vi.hoisted(() => ({
   deleteBot: vi.fn(),
   startSuggestion: vi.fn(),
   enqueue: vi.fn(),
+  stopBot: vi.fn(),
   runRoutine: vi.fn(),
   onRetry: undefined as ((task: BotTask) => void) | undefined,
   tasks: [] as BotTask[],
@@ -99,6 +100,7 @@ vi.mock("~/state/server", async (importOriginal) => {
       ...original.serverEnvironment,
       enqueueBotTask: command("enqueue"),
       cancelBotTask: command("cancel"),
+      stopBot: command("stopBot"),
       approveBotTask: command("approve"),
       rejectBotTask: command("reject"),
       updateBot: command("update"),
@@ -169,7 +171,9 @@ vi.mock("~/state/use-atom-command", () => ({
                 ? (payload: unknown) => state.enqueue(payload)
                 : cmd?.atomKey === "runRoutine"
                   ? (payload: unknown) => state.runRoutine(payload)
-                  : () => Promise.resolve({ _tag: "Success", value: undefined }),
+                  : cmd?.atomKey === "stopBot"
+                    ? (payload: unknown) => state.stopBot(payload)
+                    : () => Promise.resolve({ _tag: "Success", value: undefined }),
 }));
 
 vi.mock("~/state/session", async (importOriginal) => ({
@@ -351,6 +355,7 @@ function reset() {
     .mockReset()
     .mockResolvedValue({ _tag: "Success", value: { task: { id: "task-again" } } });
   state.runRoutine.mockReset().mockResolvedValue({ _tag: "Success", value: undefined });
+  state.stopBot.mockReset().mockResolvedValue({ _tag: "Success", value: { stopped: 1 } });
   state.onRetry = undefined;
   state.tasks = [];
   state.suggestions = [];
@@ -601,6 +606,25 @@ describe("BotDetailView stopping work", () => {
     const stop = screen.getByRole("button", { name: `Stop ${taskId}` });
     await userEvent.click(stop);
     expect(stop.query()).not.toBeNull();
+  });
+
+  it("stops one job with all that came of it, or everything there is", async () => {
+    reset();
+    state.config = {
+      ...serverConfig(true),
+      environment: { capabilities: { botTaskReplies: true, botStop: true } },
+    };
+    state.tasks = [
+      { ...makeWorkTask(), threadId: ThreadId.make("thread-work") },
+      { ...makeWorkTask(), id: BotTaskId.make("task-next"), ordinal: 2, status: "queued" },
+    ];
+    await using screen = await mountDetail();
+    await userEvent.click(screen.getByRole("button", { name: `Stop ${taskId}` }));
+    await userEvent.click(screen.getByRole("button", { name: "Stop all" }));
+    expect(state.stopBot.mock.calls).toEqual([
+      [{ environmentId, input: { id: botId, taskId } }],
+      [{ environmentId, input: { id: botId } }],
+    ]);
   });
 });
 

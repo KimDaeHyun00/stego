@@ -225,7 +225,9 @@ export const assertBotThreadWrite = (
     : Effect.fail(
         new OrchestratorMcpFailure({
           code: "capability_denied",
-          message: `Thread "${target.id}" belongs to a bot. Only that bot can change it through MCP.`,
+          message: `Thread "${target.id}" belongs to a bot. Only that bot can change it through MCP.${
+            scope.thread?.botId === undefined ? "" : " To stop its work, use `bot_stop`."
+          }`,
         }),
       );
 

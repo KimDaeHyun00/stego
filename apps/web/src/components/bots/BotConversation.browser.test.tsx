@@ -24,6 +24,7 @@ import { page, userEvent } from "vite-plus/test/browser";
 import "~/index.css";
 
 import { render } from "../../../test/render";
+import { SidebarProvider } from "../ui/sidebar";
 import { BotConversation } from "./BotConversation";
 import { buildBotConversation } from "./BotConversation.logic";
 
@@ -257,15 +258,17 @@ async function mountConversation(
   routines: ReadonlyArray<BotRoutine> = [],
   roster: ReadonlyArray<Bot> = [],
   onStop?: (task: BotTask) => void,
+  others: { readonly joined?: BotTask[]; readonly allTasks?: BotTask[] } = {},
 ) {
   await page.viewport(800, 800);
   const rootRoute = createRootRoute({
     component: () => (
-      <div className="flex h-[700px] min-h-0 flex-col">
+      <SidebarProvider className="h-[700px] min-h-0 flex-col">
         <BotConversation
           bot={bot}
-          conversation={buildBotConversation(tasks, [])}
+          conversation={buildBotConversation(tasks, [], false, others.joined)}
           tasks={tasks}
+          allTasks={others.allTasks ?? []}
           environmentId={environmentId}
           routines={routines}
           roster={roster}
@@ -273,7 +276,7 @@ async function mountConversation(
           onRetry={() => {}}
           onStop={onStop}
         />
-      </div>
+      </SidebarProvider>
     ),
   });
   const botsRoute = createRoute({
@@ -737,6 +740,73 @@ describe("BotConversation helpers", () => {
     await using screen = await mountConversation([running]);
 
     await expect.element(screen.getByTestId("approval-action-req-woken")).toBeVisible();
+  });
+});
+
+describe("BotConversation with other bots", () => {
+  it("shows what one turn read together, what was added to work, and who stopped it", async () => {
+    const mate = (name: string) => ({ ...bot, id: BotId.make(name), name });
+    const roster = ["Captain", "Ann", "Ben"].map(mate);
+    const of = (name: string, id: string, prompt: string, overrides: Partial<BotTask> = {}) =>
+      makeTask({ id: BotTaskId.make(id), botId: BotId.make(name), prompt, ...overrides });
+    const page1 = of("Ann", "page", "Build the page", { outcome: "verified" });
+    const form = of("Ben", "form", "Build the form", { outcome: "verified" });
+    const words = of("Ben", "words", "Write the words", { status: "active", completedAt: null });
+    const asked = of("Captain", "asked", "Look after the shop");
+    const head = makeTask({
+      id: BotTaskId.make("head"),
+      reportForTaskId: page1.id,
+      replyExcerpt: "Both parts are back.",
+    });
+    const work = makeTask({
+      id: BotTaskId.make("work"),
+      ordinal: 4,
+      prompt: "Paint the door",
+      threadId: ThreadId.make("thread-work"),
+      status: "cancelled",
+      delegatedByTaskId: asked.id,
+      stop: { byTaskId: asked.id, reason: "Nobody needs it." },
+      startedAt: "2026-01-01T00:02:00.000Z",
+    });
+    const joined = [
+      makeTask({
+        id: BotTaskId.make("joined-form"),
+        ordinal: 2,
+        reportForTaskId: form.id,
+        joinedTaskId: head.id,
+      }),
+      makeTask({
+        id: BotTaskId.make("joined-words"),
+        ordinal: 3,
+        prompt: "The shop can open now.",
+        reportForTaskId: words.id,
+        interim: true,
+        joinedTaskId: head.id,
+      }),
+      makeTask({
+        id: BotTaskId.make("joined-blue"),
+        ordinal: 5,
+        prompt: "Make it blue",
+        delegatedByTaskId: asked.id,
+        continuesTaskId: work.id,
+        joinedTaskId: work.id,
+      }),
+    ];
+    await using screen = await mountConversation([head, work], [], roster, undefined, {
+      joined,
+      allTasks: [page1, form, words, asked, head, work],
+    });
+    const turn = screen.container.querySelector('[data-bot-task-id="head"]')!;
+    for (const text of ["Build the page", "Build the form", "The shop can open now."]) {
+      expect(turn.textContent).toContain(text);
+    }
+    expect(turn.textContent).toContain("is still at it");
+    expect(turn.querySelectorAll("[data-bot-reply]")).toHaveLength(1);
+    const stopped = screen.container.querySelector('[data-bot-task-id="work"]')!;
+    for (const text of ["Added by Captain", "Make it blue", "Stopped by Captain"]) {
+      expect(stopped.textContent).toContain(text);
+    }
+    expect(stopped.textContent).toContain("Nobody needs it.");
   });
 });
 

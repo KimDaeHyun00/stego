@@ -1,6 +1,6 @@
 import type { Bot, BotRoutine, BotTask, EnvironmentId } from "@stego-dev/contracts";
 import { useNavigate } from "@tanstack/react-router";
-import { T, useGT } from "gt-react";
+import { part, plural, T, useGT } from "gt-react";
 import {
   ChevronRightIcon,
   CircleSlashIcon,
@@ -8,6 +8,7 @@ import {
   PanelRightIcon,
   ReplyIcon,
 } from "lucide-react";
+import { useState } from "react";
 
 import { openMessageMenu } from "~/contextMenuActions";
 import { cn } from "~/lib/utils";
@@ -20,6 +21,7 @@ import { BotAvatar } from "./BotAvatar";
 import { BotRoutineSource } from "./BotChatRoutines";
 import {
   exchangeMessageText,
+  stoppedBy,
   taskSource,
   wasTakenBack,
   withModelNames,
@@ -118,7 +120,11 @@ function SourceLink({
     >
       <BotAvatar hue={source.bot.avatarHue} still className="size-4.5" />
       <span className="truncate">
-        {gt({ context: "bot task provenance" })`Assigned by ${{ name: source.bot.name }}`}
+        {source.type === "added"
+          ? gt({
+              context: "what another bot added to work it had given this one",
+            })`Added by ${{ name: source.bot.name }}`
+          : gt({ context: "bot task provenance" })`Assigned by ${{ name: source.bot.name }}`}
       </span>
       <ChevronRightIcon
         aria-hidden
@@ -128,12 +134,14 @@ function SourceLink({
   );
 }
 
-/** A teammate reporting back. It is news for the bot, not something the owner said. */
+/** A teammate reporting back, or writing from the middle of its work. It is news for the bot. */
 function BotReportCard({
+  report,
   source,
   environmentId,
   allTasks,
 }: {
+  readonly report: BotTask;
   readonly source: NonNullable<ReturnType<typeof taskSource>>;
   readonly environmentId: EnvironmentId;
   readonly allTasks: ReadonlyArray<BotTask>;
@@ -143,13 +151,17 @@ function BotReportCard({
   const { openMenu } = useBotTaskMenu(environmentId);
   const outcome = useBotOutcome(source.task, false);
   const failure = useBotFailureText(source.task);
-  const reason =
-    outcome?.tone !== "error"
-      ? undefined
-      : failure === null
-        ? source.task.outcomeDetail?.summary
-        : // The engine's own words say what the first sentence leaves open.
-          [failure.text, failure.detail].filter((words) => words !== null).join(" ");
+  const { interim } = report;
+  const reason = interim
+    ? report.prompt
+    : source.task.stop?.reason != null
+      ? source.task.stop.reason
+      : outcome?.tone !== "error"
+        ? undefined
+        : failure === null
+          ? source.task.outcomeDetail?.summary
+          : // The engine's own words say what the first sentence leaves open.
+            [failure.text, failure.detail].filter((words) => words !== null).join(" ");
   // It may report on what it was given long before the turn that ended this work.
   const about =
     allTasks.find((task) => task.id === source.task.continuesTaskId)?.prompt ?? source.task.prompt;
@@ -175,20 +187,29 @@ function BotReportCard({
         <span className="flex min-w-0 items-baseline gap-1.5 text-xs">
           <span className="truncate font-medium text-foreground">{source.bot.name}</span>
           <span className="shrink-0 text-muted-foreground">
-            {source.task.outcome === "needs_input"
-              ? gt({ context: "a teammate bot's completion report" })`has a question`
-              : outcome === null
-                ? gt({ context: "a teammate bot's completion report" })`reported back`
-                : gt({
-                    context: "a teammate bot's completion report",
-                  })`reported back · ${{ outcome: outcome.label }}`}
+            {interim
+              ? gt({
+                  context: "a teammate bot that wrote before its work was done",
+                })`is still at it`
+              : source.task.outcome === "needs_input"
+                ? gt({ context: "a teammate bot's completion report" })`has a question`
+                : outcome === null
+                  ? gt({ context: "a teammate bot's completion report" })`reported back`
+                  : gt({
+                      context: "a teammate bot's completion report",
+                    })`reported back · ${{ outcome: outcome.label }}`}
           </span>
         </span>
         <span className="truncate text-xs leading-5 text-muted-foreground">
           {withModelNames(about)}
         </span>
         {reason === undefined ? null : (
-          <span className="line-clamp-2 text-xs leading-5 wrap-anywhere text-foreground">
+          <span
+            className={cn(
+              "text-xs leading-5 wrap-anywhere text-foreground",
+              interim ? "line-clamp-4" : "line-clamp-2",
+            )}
+          >
             {withModelNames(reason)}
           </span>
         )}
@@ -230,7 +251,14 @@ export function BotOwnerMessage({
   const { task, outgoing } = exchange;
   const source = task === null ? null : taskSource(task, roster, allTasks);
   if (source?.type === "report") {
-    return <BotReportCard source={source} environmentId={environmentId} allTasks={allTasks} />;
+    return (
+      <BotReportCard
+        report={task!}
+        source={source}
+        environmentId={environmentId}
+        allTasks={allTasks}
+      />
+    );
   }
   if (task?.reportForTaskId !== undefined) {
     return (
@@ -245,6 +273,7 @@ export function BotOwnerMessage({
   const isReply = (task?.replyToTaskId ?? outgoing?.replyToTaskId ?? null) !== null;
   const unsent = outgoing?.status === "failed" ? outgoing : null;
   const takenBack = task !== null && wasTakenBack(task);
+  const stopper = takenBack ? stoppedBy(task, roster, allTasks) : null;
   return (
     <div
       className="group/message flex w-full min-w-0 flex-col items-end gap-1"
@@ -306,9 +335,13 @@ export function BotOwnerMessage({
           {takenBack ? (
             <span className="flex items-center gap-1">
               <CircleSlashIcon aria-hidden className="size-3" />
-              {gt({
-                context: "a message the owner took out of the line before the bot read it",
-              })`Cancelled before it was read`}
+              {stopper === null
+                ? gt({
+                    context: "a message the owner took out of the line before the bot read it",
+                  })`Cancelled before it was read`
+                : gt({
+                    context: "a message another bot took out of the line before this one read it",
+                  })`Cancelled by ${{ bot: stopper.name }} before it was read`}
             </span>
           ) : isReply ? (
             <span className="flex items-center gap-1">
@@ -325,5 +358,64 @@ export function BotOwnerMessage({
         </div>
       )}
     </div>
+  );
+}
+
+const JOINED_SHOWN = 3;
+
+/**
+ * What the bot read along with the message that started a turn: the other reports that had waited
+ * for it, or something a teammate added while it was already at work.
+ */
+export function BotJoinedMessages({
+  joined,
+  environmentId,
+  roster,
+  allTasks,
+}: {
+  readonly joined: ReadonlyArray<BotTask>;
+  readonly environmentId: EnvironmentId;
+  readonly roster: ReadonlyArray<Bot>;
+  readonly allTasks: ReadonlyArray<BotTask>;
+}) {
+  const gt = useGT();
+  const [showAll, setShowAll] = useState(false);
+  if (joined.length === 0) return null;
+  const hidden = showAll ? 0 : Math.max(0, joined.length - JOINED_SHOWN);
+  return (
+    <>
+      {joined.slice(0, joined.length - hidden).map((task) => {
+        const source = taskSource(task, roster, allTasks);
+        return source?.type === "report" ? (
+          <BotReportCard
+            key={task.id}
+            report={task}
+            source={source}
+            environmentId={environmentId}
+            allTasks={allTasks}
+          />
+        ) : (
+          <div key={task.id} className="flex w-full min-w-0 flex-col items-end gap-1">
+            {source === null ? null : <SourceLink source={source} environmentId={environmentId} />}
+            <div className="max-w-[min(85%,36rem)] min-w-0 rounded-2xl rounded-ee-md bg-foreground/6 px-3.5 py-2 text-sm leading-relaxed text-foreground">
+              <FoldingText text={task.prompt} />
+            </div>
+          </div>
+        );
+      })}
+      {hidden === 0 ? null : (
+        <span className="self-center text-xs">
+          <InlineButton tone="muted" touchTarget="padded" onClick={() => setShowAll(true)}>
+            {gt`${plural(
+              { count: hidden },
+              {
+                one: part`Show ${{ count: hidden }} more report`,
+                other: part`Show ${{ count: hidden }} more reports`,
+              },
+            )}`}
+          </InlineButton>
+        </span>
+      )}
+    </>
   );
 }

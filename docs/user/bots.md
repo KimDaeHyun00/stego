@@ -97,7 +97,13 @@ The last part decides how the bot sounds in its chat. A bot without one talks li
 
 While a bot works, its chat says in plain words what it is doing, such as **Reading files** or **Running a command**. Select that line to see every command, file, and tool. Once a task has ended, or a reply has failed or been stopped, **View work** shows them.
 
-**Stop** ends the work at hand, and the bot goes on with the next message in line. An AI that no longer answers is ended by force: the chat says **Stopping…** for about ten seconds, or twenty when a helper does not answer either.
+**Stop** ends the work at hand together with what other bots do for it, and the bot goes on with the next message in line. On the master it ends only what the master itself is on, such as the check of a report, and the captains go on. **Stop all**, above the messages that wait, ends those too. You can also just write "stop" or "stop all" to the bot: it counts at once, and the bot then tells you what has stopped and what goes on. To stop one job of a team, tell the master or the captain which one. Nobody starts stopped work again before you ask.
+
+An AI that no longer answers is ended by force: the chat says **Stopping…** for about ten seconds, or twenty when a helper does not answer either.
+
+When you write to the master while it checks a report, it answers you first and then goes on with the check. In every bot's line, what you say comes before reports and assignments. Reports that waited for a captain are read together, so their cards stand above one answer.
+
+Bots also talk to each other while they work. A captain can add to work a bot already has, for example when you change your mind about a color, and a bot can send word from the middle of its work, for example that you can already open the game. Both show as cards in the chat of the bot that gets them.
 
 When every account is used up, the bot says so and goes on by itself as soon as one has room. Work that has not started yet waits in the same way. You do not have to do anything.
 

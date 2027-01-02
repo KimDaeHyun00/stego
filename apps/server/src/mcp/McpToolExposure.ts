@@ -16,6 +16,7 @@ const DIRECT_TOOLS: ReadonlySet<string> = new Set([
   "bot_list",
   "bot_send",
   "bot_tasks",
+  "bot_stop",
   "bot_create",
   "bot_learn",
   "bot_routines",

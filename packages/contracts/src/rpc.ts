@@ -514,6 +514,8 @@ import {
   BotRoutineUpsertInput,
   BotLookAroundRunNowInput,
   BotLookAroundRunNowResult,
+  BotStopInput,
+  BotStopResult,
   BotSuggestionDismissInput,
   BotSuggestionMutationResult,
   BotSuggestionStartInput,
@@ -792,6 +794,7 @@ export const WS_METHODS = {
   botsTasksList: "bots.tasks.list",
   botsTasksEnqueue: "bots.tasks.enqueue",
   botsTasksCancel: "bots.tasks.cancel",
+  botsStop: "bots.stop",
   botsTasksApprove: "bots.tasks.approve",
   botsTasksReject: "bots.tasks.reject",
   botsFilesRead: "bots.files.read",
@@ -2892,6 +2895,12 @@ const WsBotsTasksCancelRpc = Rpc.make(WS_METHODS.botsTasksCancel, {
   error: Schema.Union([BotError, EnvironmentAuthorizationError]),
 });
 
+const WsBotsStopRpc = Rpc.make(WS_METHODS.botsStop, {
+  payload: BotStopInput,
+  success: BotStopResult,
+  error: Schema.Union([BotError, EnvironmentAuthorizationError]),
+});
+
 const WsBotsTasksApproveRpc = Rpc.make(WS_METHODS.botsTasksApprove, {
   payload: BotTaskApproveInput,
   success: BotTaskMutationResult,
@@ -3170,6 +3179,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsBotsTasksListRpc,
   WsBotsTasksEnqueueRpc,
   WsBotsTasksCancelRpc,
+  WsBotsStopRpc,
   WsBotsTasksApproveRpc,
   WsBotsTasksRejectRpc,
   WsBotsFilesReadRpc,

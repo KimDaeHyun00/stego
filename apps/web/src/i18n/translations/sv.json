@@ -1409,6 +1409,8 @@
       }
     ]
   ],
+  "41d3ce72e843d722": "Stoppade en bots arbete",
+  "b27779dd27c4d890": "Försökte stoppa en bots arbete",
   "99cadc030df0ce1d": "Föreslog något att komma ihåg",
   "9e6c2bacd699433c": "Försökte föreslå något att komma ihåg",
   "bee5ffe174ab7980": "Uppdaterade rutinerna",
@@ -5755,6 +5757,20 @@
       }
     ]
   ],
+  "3844b1a22bd59e90": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Stoppade en bots arbete",
+        "declined": "Avböjde att stoppa en bots arbete",
+        "failed": "Kunde inte stoppa en bots arbete",
+        "inProgress": "Stoppar en bots arbete",
+        "other": "Stoppar en bots arbete",
+        "stopped": "Slutade stoppa en bots arbete"
+      }
+    ]
+  ],
   "89f7c6d44575ab3f": [
     [
       "status",
@@ -6205,6 +6221,7 @@
   "97c920e64027b2bd": "Lista teamets bottar",
   "9ba78d7069de708f": "Ge arbete till en bot",
   "c06b8f2357dcddf1": "Kontrollera bottarnas arbete",
+  "5569831f1ce0d3a5": "Stoppa en bots arbete",
   "501efd52e1ee6a93": "Föreslå nya bottar",
   "56717b15424a50e8": "Föreslå något att komma ihåg",
   "52665a38a69a2650": "Kontrollera rutinerna",
@@ -10106,6 +10123,7 @@
   "a678242327c2fafc": "Discard edits",
   "e04df0aa4c7bceef": "Spara inte",
   "843f4220ea4a9a02": "Arbetar med flera delar samtidigt",
+  "5274e0fdc6fa45c5": "Stoppar…",
   "98688e2516f72397": [
     [
       "count",
@@ -10179,15 +10197,28 @@
   "895a4f59927030b2": "Skickas när servern är tillbaka",
   "2cb70c8709566f23": "Skickar…",
   "ecf8bfd2a92ab47b": ["Öppna arbetet hos ", ["name"], " som tilldelade detta"],
+  "539e69bdd946468b": ["Tillagt av ", ["name"]],
   "70c855b430484fa6": ["Tilldelad av ", ["name"]],
   "521527791938d629": ["Öppna arbetet hos ", ["name"], " som rapporten gäller"],
+  "1590e5ce30ee5843": "håller fortfarande på",
   "3fe2e4c4a341b146": "har en fråga",
   "cb771e47a2250859": "har rapporterat",
   "2b1b5d3c78bb0c35": ["har rapporterat · ", ["outcome"]],
   "8f436a77985ef204": "Send this as work",
   "fc4524549a538381": "Avbröts innan den lästes",
+  "73295420fefde3aa": ["Avbröts av ", ["bot"], " innan den lästes"],
   "c354d7744802ebf6": "Ditt svar",
   "4677cb8c2a2aced8": "Uppgift",
+  "c6758fd83c413a3b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Visa ", ["count"], " rapport till"],
+        "other": ["Visa ", ["count"], " rapporter till"]
+      }
+    ]
+  ],
   "bba3b5fbc160c0b6": "Redigera",
   "51f10dd23308909e": "Ta bort",
   "2745d9d92eb03522": "En lagkamrat har rapporterat",
@@ -10240,6 +10271,7 @@
       }
     ]
   ],
+  "6b460e51bb5ef11d": "Stoppa allt",
   "ace3070cbeb32e31": "Visa färre",
   "8993a70f71458fe6": "Skapa en egen",
   "cb2c2ca7b5b67fdf": "Team",
@@ -10708,10 +10740,20 @@
   "0a09fa91f92ea690": "Tilldela en uppgift",
   "4947bd44227df6c6": "Välj bot att tilldela",
   "0d32f864cd7198a1": "Pågående Swarm-körningar",
-  "5274e0fdc6fa45c5": "Stoppar…",
   "e835c90c66c7e33e": "Stoppa det här arbetet",
+  "5a9a91f2d8c5171d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Stoppa det här arbetet och det som ", ["count"], " annan bot gör för det"],
+        "other": ["Stoppa det här arbetet och det som ", ["count"], " andra bottar gör för det"]
+      }
+    ]
+  ],
   "7e4867affdc5944d": "Granskas av en oberoende granskare.",
   "f806b574afe23782": "Det här blev inte klart.",
+  "fdf8e102b24024aa": ["Stoppat av ", ["bot"]],
   "70271664adc1453d": "Klart. Jag har inget att tillägga.",
   "64718c51cac41363": "Visa arbete",
   "4dfe32ac16cb370e": "Klart, men det är oklart om resultatet har kontrollerats.",

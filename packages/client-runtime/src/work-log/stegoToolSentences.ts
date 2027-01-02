@@ -2077,6 +2077,23 @@ const T3_TOOL_SENTENCES: ReadonlyMap<string, T3ToolSentence> = new Map<string, T
     },
   ],
   [
+    "Stop\nStopping\nStopped\na bot's work",
+    {
+      detail: ({ status }: { status: string }) =>
+        msg`${select(
+          { status },
+          {
+            inProgress: "Stopping a bot's work",
+            completed: "Stopped a bot's work",
+            failed: "Failed to stop a bot's work",
+            declined: "Declined to stop a bot's work",
+            stopped: "Stopped before it stopped a bot's work",
+            other: "Stopping a bot's work",
+          },
+        )}`,
+    },
+  ],
+  [
     "Suggest\nSuggesting\nSuggested\nsomething to keep",
     {
       detail: ({ status }: { status: string }) =>

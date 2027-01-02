@@ -104,6 +104,7 @@ export function BotQueueDock({
   environmentId,
   cancellingId,
   onCancel,
+  onStopAll,
 }: {
   readonly waiting: ReadonlyArray<BotExchange>;
   readonly botName: string;
@@ -112,6 +113,8 @@ export function BotQueueDock({
   readonly environmentId: EnvironmentId;
   readonly cancellingId: string | null;
   readonly onCancel: ((task: BotTask) => void) | undefined;
+  /** Ends the work at hand and all that is in line. Absent where there is nothing it could do. */
+  readonly onStopAll?: (() => void) | undefined;
 }) {
   const gt = useGT();
   const listId = useId();
@@ -136,6 +139,16 @@ export function BotQueueDock({
         {onHold
           ? gt`Waits until ${{ bot: botName }} is unarchived`
           : gt`Waits until ${{ bot: botName }} is free`}
+        {onStopAll === undefined ? null : (
+          <>
+            <span aria-hidden>·</span>
+            <InlineButton tone="muted" touchTarget="padded" onClick={onStopAll}>
+              <T context="ends what the bot is on and everything that waits in its line">
+                Stop all
+              </T>
+            </InlineButton>
+          </>
+        )}
       </span>
       <ol
         id={listId}

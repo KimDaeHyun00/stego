@@ -25,6 +25,7 @@ import {
   applyWorkflowRunsUpdate,
   applyBotTaskChanges,
   type BotSubscriptionSnapshot,
+  type BotTask,
   type ServerSelfUpdateProgressEvent,
   type ServerSelfUpdateResult,
   resolveProviderInstanceEnabled,
@@ -1269,6 +1270,17 @@ const bumpBotRevision = (registry: AtomRegistry.AtomRegistry, environmentId: Env
 const workLinksRevisionAtom = Atom.family((_environmentId: EnvironmentId) =>
   Atom.make(0).pipe(Atom.keepAlive),
 );
+
+interface BotTurns {
+  readonly tasks: ReadonlyArray<BotTask>;
+  /** What another of these turns read along with its own. None of it has a turn. */
+  readonly joined: ReadonlyArray<BotTask>;
+}
+
+const setJoinedApart = (tasks: ReadonlyArray<BotTask>): BotTurns => ({
+  tasks: tasks.filter((task) => task.joinedTaskId === undefined),
+  joined: tasks.filter((task) => task.joinedTaskId !== undefined),
+});
 
 export function createServerEnvironmentAtoms<R, E>(
   runtime: Atom.AtomRuntime<
@@ -2694,10 +2706,12 @@ export function createServerEnvironmentAtoms<R, E>(
       subscribe: (_input: EnvironmentRpcInput<typeof WS_METHODS.botsSubscribe>) =>
         subscribe(WS_METHODS.botsSubscribe, { taskChanges: true }).pipe(
           Stream.mapAccum(
-            (): BotSubscriptionSnapshot | undefined => undefined,
-            (snapshot, frame) => {
-              const next = applyBotTaskChanges(snapshot, frame);
-              return [next, [next]] as const;
+            (): readonly [BotSubscriptionSnapshot, BotTurns] | undefined => undefined,
+            (previous, frame) => {
+              const next = applyBotTaskChanges(previous?.[0], frame);
+              const turns =
+                previous?.[0].tasks === next.tasks ? previous[1] : setJoinedApart(next.tasks);
+              return [[next, turns] as const, [{ ...next, ...turns }]] as const;
             },
           ),
         ),
@@ -2791,6 +2805,11 @@ export function createServerEnvironmentAtoms<R, E>(
     cancelBotTask: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:bots:cancel-task",
       tag: WS_METHODS.botsTasksCancel,
+      onSuccess: ({ environmentId }, registry) => bumpBotRevision(registry, environmentId),
+    }),
+    stopBot: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:bots:stop",
+      tag: WS_METHODS.botsStop,
       onSuccess: ({ environmentId }, registry) => bumpBotRevision(registry, environmentId),
     }),
     approveBotTask: createEnvironmentRpcCommand(runtime, {

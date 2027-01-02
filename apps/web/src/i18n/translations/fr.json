@@ -1419,6 +1419,8 @@
       }
     ]
   ],
+  "41d3ce72e843d722": "Travail d’un bot arrêté",
+  "b27779dd27c4d890": "Tentative d’arrêt du travail d’un bot",
   "99cadc030df0ce1d": "Élément à retenir suggéré",
   "9e6c2bacd699433c": "Tentative de suggestion d’un élément à retenir",
   "bee5ffe174ab7980": "Routines mises à jour",
@@ -5813,6 +5815,20 @@
       }
     ]
   ],
+  "3844b1a22bd59e90": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Travail d’un bot arrêté",
+        "declined": "Refus d’arrêter le travail d’un bot",
+        "failed": "Impossible d’arrêter le travail d’un bot",
+        "inProgress": "Arrêt du travail d’un bot",
+        "other": "Arrêt du travail d’un bot",
+        "stopped": "Arrêt du travail d’un bot interrompu"
+      }
+    ]
+  ],
   "89f7c6d44575ab3f": [
     [
       "status",
@@ -6263,6 +6279,7 @@
   "97c920e64027b2bd": "Lister les bots de l’équipe",
   "9ba78d7069de708f": "Confier du travail à un bot",
   "c06b8f2357dcddf1": "Vérifier le travail des bots",
+  "5569831f1ce0d3a5": "Arrêter le travail d’un bot",
   "501efd52e1ee6a93": "Proposer de nouveaux bots",
   "56717b15424a50e8": "Suggérer un élément à retenir",
   "52665a38a69a2650": "Vérifier les routines",
@@ -10225,6 +10242,7 @@
   "a678242327c2fafc": "Discard edits",
   "e04df0aa4c7bceef": "Ne pas enregistrer",
   "843f4220ea4a9a02": "Travaille sur plusieurs parties à la fois",
+  "5274e0fdc6fa45c5": "Arrêt…",
   "98688e2516f72397": [
     [
       "count",
@@ -10298,15 +10316,28 @@
   "895a4f59927030b2": "Partira dès que le serveur sera de retour",
   "2cb70c8709566f23": "Envoi…",
   "ecf8bfd2a92ab47b": ["Ouvrir le travail de ", ["name"], " à l'origine de cette assignation"],
+  "539e69bdd946468b": ["Ajouté par ", ["name"]],
   "70c855b430484fa6": ["Assigné par ", ["name"]],
   "521527791938d629": ["Ouvrir le travail de ", ["name"], " couvert par ce rapport"],
+  "1590e5ce30ee5843": "est encore dessus",
   "3fe2e4c4a341b146": "a une question",
   "cb771e47a2250859": "a rendu compte",
   "2b1b5d3c78bb0c35": ["a rendu compte · ", ["outcome"]],
   "8f436a77985ef204": "Send this as work",
   "fc4524549a538381": "Annulé avant d’être lu",
+  "73295420fefde3aa": ["Annulé par ", ["bot"], " avant d’être lu"],
   "c354d7744802ebf6": "Votre réponse",
   "4677cb8c2a2aced8": "Tâche",
+  "c6758fd83c413a3b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Afficher ", ["count"], " rapport de plus"],
+        "other": ["Afficher ", ["count"], " rapports de plus"]
+      }
+    ]
+  ],
   "bba3b5fbc160c0b6": "Modifier",
   "51f10dd23308909e": "Supprimer",
   "2745d9d92eb03522": "Un coéquipier a rendu compte",
@@ -10372,6 +10403,7 @@
       }
     ]
   ],
+  "6b460e51bb5ef11d": "Tout arrêter",
   "ace3070cbeb32e31": "Afficher moins",
   "8993a70f71458fe6": "Créer le vôtre",
   "cb2c2ca7b5b67fdf": "Équipes",
@@ -10840,10 +10872,20 @@
   "0a09fa91f92ea690": "Assigner une tâche",
   "4947bd44227df6c6": "Choisir le bot à qui assigner",
   "0d32f864cd7198a1": "Swarms en cours",
-  "5274e0fdc6fa45c5": "Arrêt…",
   "e835c90c66c7e33e": "Arrêter ce travail",
+  "5a9a91f2d8c5171d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Arrêter ce travail et la part de ", ["count"], " autre bot"],
+        "other": ["Arrêter ce travail et la part de ", ["count"], " autres bots"]
+      }
+    ]
+  ],
   "7e4867affdc5944d": "En cours de vérification par un réviseur indépendant.",
   "f806b574afe23782": "Je n’ai pas pu terminer.",
+  "fdf8e102b24024aa": ["Arrêté par ", ["bot"]],
   "70271664adc1453d": "J’ai terminé et je n’ai rien à ajouter.",
   "64718c51cac41363": "Voir le travail",
   "4dfe32ac16cb370e": "J’ai terminé, mais on ne sait pas si le résultat a été vérifié.",

@@ -6057,6 +6057,8 @@
       }
     ]
   ],
+  "41d3ce72e843d722": "Arbeit eines Bots gestoppt",
+  "b27779dd27c4d890": "Versuchte, die Arbeit eines Bots zu stoppen",
   "99cadc030df0ce1d": "Etwas zum Merken vorgeschlagen",
   "9e6c2bacd699433c": "Versucht, etwas zum Merken vorzuschlagen",
   "bee5ffe174ab7980": "Routinen aktualisiert",
@@ -10434,6 +10436,20 @@
       }
     ]
   ],
+  "3844b1a22bd59e90": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Arbeit eines Bots gestoppt",
+        "declined": "Stoppen der Arbeit eines Bots abgelehnt",
+        "failed": "Arbeit eines Bots konnte nicht gestoppt werden",
+        "inProgress": "Arbeit eines Bots wird gestoppt",
+        "other": "Arbeit eines Bots wird gestoppt",
+        "stopped": "Stoppen der Arbeit eines Bots abgebrochen"
+      }
+    ]
+  ],
   "89f7c6d44575ab3f": [
     [
       "status",
@@ -10864,6 +10880,7 @@
   "97c920e64027b2bd": "Bots des Teams auflisten",
   "9ba78d7069de708f": "Arbeit an einen Bot übergeben",
   "c06b8f2357dcddf1": "Arbeit der Bots prüfen",
+  "5569831f1ce0d3a5": "Arbeit eines Bots stoppen",
   "501efd52e1ee6a93": "Neue Bots vorschlagen",
   "56717b15424a50e8": "Etwas zum Merken vorschlagen",
   "52665a38a69a2650": "Routinen prüfen",

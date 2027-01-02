@@ -1191,7 +1191,11 @@ export type OrchestratorMcpBotListResult = typeof OrchestratorMcpBotListResult.T
 
 export const OrchestratorMcpBotSendInput = Schema.Struct({
   botId: BotId.annotate({
-    description: "The teammate's stable id from `bot_list`. Names are not accepted.",
+    description: "The bot's id from `bot_list`, or its exact name.",
+  }),
+  taskId: Schema.optional(BotTaskId).annotate({
+    description:
+      "A job of that bot which is not over, from `bot_send` or `bot_tasks`: adds `prompt` to it instead of starting another.",
   }),
   prompt: TrimmedNonEmptyString.check(Schema.isMaxLength(120_000)).annotate({
     description:
@@ -1209,6 +1213,9 @@ export type OrchestratorMcpBotSendInput = typeof OrchestratorMcpBotSendInput.Typ
 
 export const ORCHESTRATOR_MCP_BOT_SEND_NEXT =
   "The teammate's completion reports back to you as a new queued message. Do not wait or poll: end your turn, and answer the owner only when the report arrives.";
+
+export const ORCHESTRATOR_MCP_BOT_SEND_ADDED_NEXT =
+  "It is part of that job now: the bot reads it at its next step, or with the job when its turn comes. The job still reports back once, at its end, so do not wait for an answer.";
 
 export const OrchestratorMcpBotSendResult = Schema.Struct({
   taskId: BotTaskId,
@@ -1440,12 +1447,54 @@ export const OrchestratorMcpBotTaskSummary = Schema.Struct({
 });
 export type OrchestratorMcpBotTaskSummary = typeof OrchestratorMcpBotTaskSummary.Type;
 
-// `Schema.Struct({})` advertises a null-rejection schema, which MCP rejects: a tool's input
-// schema must be an object type. `Schema.ObjectKeyword` is the honest no-parameters shape.
-export const OrchestratorMcpBotTasksInput = Schema.Record(Schema.String, Schema.Never);
+/** A job that is not over, with all its turns, as `bot_tasks` for one bot and `bot_stop` return it. */
+export const OrchestratorMcpBotJob = Schema.Struct({
+  taskId: BotTaskId,
+  botName: TrimmedNonEmptyString,
+  ordinal: Schema.Int,
+  promptExcerpt: Schema.String,
+  /** The owner, a routine or the bot that handed it on. */
+  givenBy: Schema.String,
+  /** In words: what it is doing or what it waits for. */
+  state: Schema.String,
+});
+export type OrchestratorMcpBotJob = typeof OrchestratorMcpBotJob.Type;
+
+export const OrchestratorMcpBotTasksInput = Schema.Struct({
+  botId: Schema.optional(BotId).annotate({
+    description:
+      "You or a bot you lead: lists the jobs it still has open, whoever gave them, instead of the work you delegated.",
+  }),
+});
 export type OrchestratorMcpBotTasksInput = typeof OrchestratorMcpBotTasksInput.Type;
 
 export const OrchestratorMcpBotTasksResult = Schema.Struct({
-  tasks: Schema.Array(OrchestratorMcpBotTaskSummary),
+  tasks: Schema.Array(Schema.Union([OrchestratorMcpBotTaskSummary, OrchestratorMcpBotJob])),
 });
 export type OrchestratorMcpBotTasksResult = typeof OrchestratorMcpBotTasksResult.Type;
+
+export const OrchestratorMcpBotStopInput = Schema.Struct({
+  taskIds: Schema.optional(
+    Schema.Array(BotTaskId).check(Schema.isMinLength(1), Schema.isMaxLength(50)),
+  ).annotate({
+    description:
+      "The jobs to stop, from `bot_tasks` or `bot_send`. All others of the same bot go on.",
+  }),
+  botId: Schema.optional(BotId).annotate({
+    description: "Instead of `taskIds`: stops everything this bot does now and has in line.",
+  }),
+  reason: describedText(
+    500,
+    "Why, in one sentence in the owner's language. The owner reads it at the stopped job, and so do the bots that wait for it.",
+  ),
+});
+export type OrchestratorMcpBotStopInput = typeof OrchestratorMcpBotStopInput.Type;
+
+export const OrchestratorMcpBotStopResult = Schema.Struct({
+  /** As they were before, also the jobs at other bots that were part of them. */
+  stopped: Schema.Array(OrchestratorMcpBotJob),
+  /** What the same bots still have to do. */
+  goesOn: Schema.Array(OrchestratorMcpBotJob),
+  next: Schema.String,
+});
+export type OrchestratorMcpBotStopResult = typeof OrchestratorMcpBotStopResult.Type;

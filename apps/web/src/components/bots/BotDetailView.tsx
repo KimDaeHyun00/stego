@@ -364,6 +364,10 @@ export function BotDetailView({
     label: "bot task cancel",
     reportFailure: false,
   });
+  const stopBot = useAtomCommand(serverEnvironment.stopBot, {
+    label: "bot stop",
+    reportFailure: false,
+  });
   const approveTask = useAtomCommand(serverEnvironment.approveBotTask, {
     label: "bot task approve",
     reportFailure: false,
@@ -405,6 +409,7 @@ export function BotDetailView({
   const hasLiveSwarms = useHasLiveSwarms(environmentId, bot.id);
   const swarmSignal = useBotSwarmSignals(environmentId).get(bot.id);
   const repliesEnabled = serverConfig?.environment.capabilities.botTaskReplies === true;
+  const stopsWork = serverConfig?.environment.capabilities.botStop === true;
   const canReply = canOperate && repliesEnabled && bot.archivedAt === null;
   const workspaceProject = useProjects().find(
     (project) => project.environmentId === environmentId && project.id === bot.projectId,
@@ -539,7 +544,12 @@ export function BotDetailView({
   };
   const parentKey = botComposerParentKey(environmentId, bot.id);
   const outgoing = useBotOutgoing(parentKey);
-  const conversation = buildBotConversation(botTasks, outgoing, archived);
+  const conversation = buildBotConversation(
+    botTasks,
+    outgoing,
+    archived,
+    tasksQuery.data?.joined?.filter((task) => task.botId === bot.id),
+  );
   const conversationRef = useRef<BotConversationHandle | null>(null);
   const delivery = useBotDelivery({
     environmentId,
@@ -972,20 +982,28 @@ ${starter}`,
   };
 
   const interrupt = async (task: BotTask) => {
-    if (interruptingId !== null || task.threadId === null) return;
+    if (interruptingId !== null || (task.threadId === null && !stopsWork)) return;
     setInterruptingId(task.id);
     const [result] = await Promise.all([
-      interruptThreadTurn({ environmentId, input: { threadId: task.threadId } }),
+      stopsWork
+        ? stopBot({ environmentId, input: { id: bot.id, taskId: task.id } })
+        : task.threadId === null
+          ? null
+          : interruptThreadTurn({ environmentId, input: { threadId: task.threadId } }),
       // The next message in line starts at once; a double click must not stop that one too.
       new Promise((resolve) => setTimeout(resolve, STOP_DOUBLE_CLICK_MS)),
     ]);
     setInterruptingId(null);
-    if (result._tag !== "Success") {
+    if (result !== null && result._tag !== "Success") {
       reportBotActionFailure(result, gt`Could not stop the work.`);
     }
   };
   const stop = (task: BotTask) => {
-    void (task.status === "queued" ? cancel(task) : interrupt(task));
+    void (task.status === "queued" && !stopsWork ? cancel(task) : interrupt(task));
+  };
+  const stopAll = async () => {
+    const result = await stopBot({ environmentId, input: { id: bot.id } });
+    reportBotActionFailure(result, gt`Could not stop the work.`);
   };
 
   // A decision that went through keeps its card busy until the task's new status arrives.
@@ -1420,6 +1438,7 @@ ${starter}`,
                   environmentId={environmentId}
                   cancellingId={cancellingId}
                   onCancel={canOperate ? (task) => void cancel(task) : undefined}
+                  onStopAll={canOperate && stopsWork ? () => void stopAll() : undefined}
                 />
                 <BotComposer
                   bot={bot}

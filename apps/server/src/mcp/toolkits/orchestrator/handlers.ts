@@ -57,11 +57,18 @@ const handlers = {
       return yield* service.botSend(scope, input);
     }),
   ),
-  bot_tasks: McpToolAccess.readsAsCaller(() =>
+  bot_tasks: McpToolAccess.readsAsCaller((input) =>
     Effect.gen(function* () {
       const scope = yield* McpInvocationContext.McpInvocationContext;
       const service = yield* OrchestratorMcpService.OrchestratorMcpService;
-      return yield* service.botTasks(scope);
+      return yield* service.botTasks(scope, input);
+    }),
+  ),
+  bot_stop: McpToolAccess.actsAsCaller((input) =>
+    Effect.gen(function* () {
+      const scope = yield* McpInvocationContext.McpInvocationContext;
+      const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+      return yield* service.botStop(scope, input);
     }),
   ),
   bot_create: McpToolAccess.actsAsCaller((input) =>

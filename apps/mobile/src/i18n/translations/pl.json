@@ -6427,6 +6427,8 @@
       }
     ]
   ],
+  "41d3ce72e843d722": "Zatrzymano pracę bota",
+  "b27779dd27c4d890": "Próbowano zatrzymać pracę bota",
   "99cadc030df0ce1d": "Zaproponowano coś do zapamiętania",
   "9e6c2bacd699433c": "Próbowano zaproponować coś do zapamiętania",
   "bee5ffe174ab7980": "Zaktualizowano rutyny",
@@ -11221,6 +11223,20 @@
       }
     ]
   ],
+  "3844b1a22bd59e90": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Zatrzymano pracę bota",
+        "declined": "Odrzucono zatrzymanie pracy bota",
+        "failed": "Nie udało się zatrzymać pracy bota",
+        "inProgress": "Zatrzymywanie pracy bota",
+        "other": "Zatrzymywanie pracy bota",
+        "stopped": "Przerwano zatrzymywanie pracy bota"
+      }
+    ]
+  ],
   "89f7c6d44575ab3f": [
     [
       "status",
@@ -11651,6 +11667,7 @@
   "97c920e64027b2bd": "Wyświetl listę botów w zespole",
   "9ba78d7069de708f": "Przekaż pracę botowi",
   "c06b8f2357dcddf1": "Sprawdź pracę botów",
+  "5569831f1ce0d3a5": "Zatrzymaj pracę bota",
   "501efd52e1ee6a93": "Zaproponuj nowe boty",
   "56717b15424a50e8": "Zaproponuj coś do zapamiętania",
   "52665a38a69a2650": "Sprawdź rutyny",

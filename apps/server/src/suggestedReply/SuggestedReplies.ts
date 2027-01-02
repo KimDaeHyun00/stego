@@ -121,6 +121,8 @@ const make = Effect.gen(function* () {
         AND task.kind <> 'review'
         -- Taken back before the bot read it. After a stopped one an earlier answer is behind them.
         AND NOT (task.status = 'cancelled' AND task.thread_id IS NULL)
+        -- A later turn read it along with its own.
+        AND task.joined_task_id IS NULL
         AND bot.deleted_at IS NULL
       ORDER BY task.ordinal DESC
       LIMIT ${EXCHANGES_READ}

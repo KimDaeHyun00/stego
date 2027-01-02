@@ -14,6 +14,7 @@ import {
   BotTask,
   BotTaskAttachments,
   BotTaskId,
+  BotTaskStop,
   type BotHireMember,
   type BotSuggestion,
   BotSuggestionId,
@@ -32,6 +33,8 @@ import {
   type BotListResult,
   BotSubscriptionSnapshot,
   type BotMutationResult,
+  type BotStopInput,
+  type BotStopResult,
   type BotTaskApproveInput,
   type BotTaskCancelInput,
   type BotTaskEnqueueInput,
@@ -64,7 +67,9 @@ import * as Path from "effect/Path";
 import * as Digest from "effect/crypto/Digest";
 import * as Exit from "effect/Exit";
 
+import { isOver, jobOf, openWork, stopsFrom } from "@stego-dev/shared/botWork";
 import * as NodeSqliteClient from "@stego-dev/shared/nodeSqliteClient";
+import { stopWord } from "@stego-dev/shared/stopWord";
 import { botFileName, botHomeDir, skillOfFile } from "./botHome.ts";
 import * as BotKnowledge from "./BotKnowledge.ts";
 import { scanLearned, skillDescription } from "./botLearning.ts";
@@ -204,9 +209,42 @@ export class BotService extends Context.Service<
       readonly sourceTaskId: BotTaskId;
       readonly clientRequestId?: string | undefined;
     }) => Effect.Effect<{ readonly task: BotTask; readonly replayed: boolean }, BotError>;
+    /**
+     * Adds to work that one bot gave another and that is not over. What waits takes it into its
+     * assignment, what runs reads it at its next step, and work that is all with others has a turn
+     * for it. Returns false when the work was over, and then adds nothing.
+     */
+    readonly addToTask: (input: {
+      /** The turn that adds it. */
+      readonly source: BotTask;
+      readonly sourceName: string;
+      readonly assignmentId: BotTaskId;
+      readonly prompt: string;
+    }) => Effect.Effect<boolean, BotError>;
+    /** Tells the bot that gave this work something from the middle of it. The result still comes. */
+    readonly tellGiver: (input: {
+      /** The turn that tells it. */
+      readonly source: BotTask;
+      /** The turn that had handed the work on. */
+      readonly giver: BotTask;
+      readonly prompt: string;
+    }) => Effect.Effect<void, BotError>;
     readonly cancelTask: (
       input: BotTaskCancelInput,
     ) => Effect.Effect<BotTaskMutationResult, BotError>;
+    /**
+     * Stops all that is left of the named work, also what it handed on to other bots, and returns its
+     * turns as they were, with those that were over. Nothing open returns none. `by` is the turn that
+     * does it, which goes on itself; without one it is the owner, with a typed `message` or a button.
+     */
+    readonly stopWork: (input: {
+      readonly isNamed: (task: BotTask) => boolean;
+      readonly by?: BotTask;
+      readonly reason?: string;
+      readonly message?: BotTaskId;
+    }) => Effect.Effect<ReadonlyArray<BotTask>, BotError>;
+    /** The owner's way to `stopWork`: what one turn of a bot is about (`stopsFrom`), or all it has. */
+    readonly stop: (input: BotStopInput) => Effect.Effect<BotStopResult, BotError>;
     readonly approveTask: (
       input: BotTaskApproveInput,
     ) => Effect.Effect<BotTaskMutationResult, BotError>;
@@ -283,6 +321,10 @@ interface BotTaskRow {
   readonly review_for_task_id: string | null;
   readonly continues_task_id: string | null;
   readonly model_selection_json: string | null;
+  // Only the reads of a task carry these: no row that changes here has them.
+  readonly stop_json?: string | null;
+  readonly interim?: number;
+  readonly joined_task_id?: string | null;
   readonly created_at: string;
   readonly started_at: string | null;
   readonly completed_at: string | null;
@@ -302,6 +344,13 @@ const decodeNullOrModelSelectionJson = Schema.decodeUnknownEffect(NullOrModelSel
 // Encoding a decoded selection is total; the stringify inside cannot throw for one.
 const encodeModelSelectionJson = Schema.encodeSync(ModelSelectionJson);
 const encodeIntentCheckJson = Schema.encodeSync(Schema.fromJsonString(IntentCheck));
+const decodeTaskStopJson = Schema.decodeUnknownEffect(Schema.fromJsonString(BotTaskStop));
+const encodeTaskStopJson = Schema.encodeSync(
+  Schema.fromJsonString(
+    Schema.Struct({ ...BotTaskStop.fields, messageTaskId: Schema.optionalKey(BotTaskId) }),
+  ),
+);
+const encodeTaskIds = Schema.encodeSync(Schema.fromJsonString(Schema.Array(Schema.String)));
 const encodeTaskCursors = Schema.encodeSync(
   Schema.fromJsonString(Schema.Record(Schema.String, Schema.Number)),
 );
@@ -477,6 +526,9 @@ const make = Effect.gen(function* () {
         ...(row.model_selection_json === null
           ? {}
           : { modelSelection: yield* decodeNullOrModelSelectionJson(row.model_selection_json) }),
+        ...(row.stop_json ? { stop: yield* decodeTaskStopJson(row.stop_json) } : {}),
+        ...(row.interim ? { interim: true } : {}),
+        ...(row.joined_task_id ? { joinedTaskId: row.joined_task_id } : {}),
         createdAt: row.created_at,
         startedAt: row.started_at,
         completedAt: row.completed_at,
@@ -1000,6 +1052,7 @@ const make = Effect.gen(function* () {
             SET status = 'cancelled',
                 outcome = 'cancelled',
                 failure_detail = NULL,
+                stop_json = ${encodeTaskStopJson({ byTaskId: null, reason: `The owner deleted ${bot.name}.` })},
                 completed_at = ${now}
             WHERE bot_id = ${id}
               AND status NOT IN ('done', 'failed', 'cancelled')
@@ -1090,6 +1143,9 @@ const make = Effect.gen(function* () {
           review_for_task_id,
           continues_task_id,
           model_selection_json,
+          stop_json,
+          interim,
+          joined_task_id,
           created_at,
           started_at,
           completed_at
@@ -1160,6 +1216,9 @@ const make = Effect.gen(function* () {
         review_for_task_id,
         continues_task_id,
         model_selection_json,
+        stop_json,
+        interim,
+        joined_task_id,
         created_at,
         started_at,
         completed_at
@@ -1185,6 +1244,8 @@ const make = Effect.gen(function* () {
     readonly replyToTaskId: BotTaskId | null;
     readonly delegatedByTaskId: BotTaskId | null;
     readonly reportForTaskId: BotTaskId | null;
+    /** With `reportForTaskId`: word from the middle of that turn, and not its result. */
+    readonly interim?: boolean;
     readonly continuesTaskId: BotTaskId | null;
     readonly modelSelectionJson: string | null;
     readonly routineId?: BotRoutineId | undefined;
@@ -1208,10 +1269,12 @@ const make = Effect.gen(function* () {
         reply_to_task_id,
         delegated_by_task_id,
         report_for_task_id,
+        interim,
         continues_task_id,
         model_selection_json,
         routine_id,
         intent_check_json,
+        stop_json,
         created_at,
         completed_at
       )
@@ -1231,10 +1294,13 @@ const make = Effect.gen(function* () {
         ${params.replyToTaskId},
         ${params.delegatedByTaskId},
         ${params.reportForTaskId},
+        ${params.interim ? 1 : 0},
         ${params.continuesTaskId},
         ${params.modelSelectionJson},
         ${params.routineId ?? null},
         ${params.intentCheck === undefined ? null : encodeIntentCheckJson(params.intentCheck)},
+        -- A turn that is being stopped can still be handing something on.
+        (SELECT stop_json FROM bot_tasks WHERE task_id = ${params.delegatedByTaskId}),
         ${params.now},
         NULL
       FROM bot_tasks
@@ -1498,6 +1564,11 @@ const make = Effect.gen(function* () {
         }
         continuesTaskId = assignmentOf(parent);
       }
+      const stops =
+        input.routineId === undefined && input.replyToTaskId === undefined
+          ? stopWord(input.prompt)
+          : undefined;
+      const kind = stops === undefined ? (input.kind ?? "task") : "chat";
       const now = yield* isoNow;
       const prefix =
         input.routineId === undefined ? "bot-task:" : routineTaskPrefix(input.routineId);
@@ -1546,7 +1617,7 @@ const make = Effect.gen(function* () {
           id,
           botId: input.botId,
           prompt: input.prompt,
-          kind: input.kind ?? "task",
+          kind,
           attachmentsJson: attachments.length === 0 ? null : JSON.stringify(attachments),
           replyToTaskId: input.replyToTaskId ?? null,
           delegatedByTaskId: null,
@@ -1584,6 +1655,22 @@ const make = Effect.gen(function* () {
       const row = rows[0];
       if (row === undefined) {
         return yield* botError("Could not queue bot task.", { botId: input.botId });
+      }
+      if (stops !== undefined) {
+        // It counts now. The bot reads the word next, before anything else in line, and only has to
+        // say what has stopped.
+        const { tasks } = yield* listTasks({});
+        const atWork = tasks.find(
+          ({ botId, status }) =>
+            botId === bot.id &&
+            (status === "active" || status === "planning" || status === "awaiting_approval"),
+        );
+        const named = atWork && jobOf(tasks, atWork).id;
+        yield* stopWork({
+          isNamed: (task) =>
+            stops === "all" ? task.botId === bot.id && task.id !== id : task.id === named,
+          message: id,
+        });
       }
       yield* dispatcher.wake(input.botId);
       const refreshedRows = yield* sql<BotTaskRow>`
@@ -1801,6 +1888,91 @@ const make = Effect.gen(function* () {
     },
   );
 
+  const addToTask: BotService["Service"]["addToTask"] = Effect.fn("BotService.addToTask")(
+    function* ({ source, sourceName, assignmentId, prompt }) {
+      const assignment = yield* loadTask(assignmentId);
+      const bot = yield* loadBot(assignment.botId);
+      const now = yield* isoNow;
+      const id = BotTaskId.make(`bot-task:${yield* newUuid("Could not generate bot task id.")}`);
+      const isOpen = yield* sql
+        .withTransaction(
+          Effect.gen(function* () {
+            const { open } = openWork(
+              (yield* listTasks({})).tasks,
+              (task) => task.id === assignmentId,
+            );
+            if (open.every((task) => task.stop !== undefined)) return false;
+            // Nobody has read it yet, so it can simply say more.
+            const waiting = yield* sql`
+              UPDATE bot_tasks
+              SET prompt = prompt || ${`\n\n${sourceName} added:\n${prompt}`}
+              WHERE task_id = ${assignmentId}
+                AND status = 'queued'
+                AND thread_id IS NULL
+                AND failure_detail IS NULL
+                AND stop_json IS NULL
+              RETURNING task_id
+            `;
+            if (waiting.length > 0) return true;
+            yield* insertQueuedTaskRow({
+              id,
+              botId: bot.id,
+              prompt,
+              kind: "task",
+              attachmentsJson: null,
+              replyToTaskId: null,
+              delegatedByTaskId: source.id,
+              reportForTaskId: null,
+              continuesTaskId: assignmentId,
+              modelSelectionJson:
+                bot.modelSelection === null ? "null" : encodeModelSelectionJson(bot.modelSelection),
+              now,
+            });
+            return true;
+          }),
+        )
+        .pipe(
+          Effect.mapError((cause) =>
+            cause._tag === "BotError"
+              ? cause
+              : botError("Could not add to the work.", { botId: bot.id, cause }),
+          ),
+        );
+      if (!isOpen) return false;
+      yield* dispatcher.wake(bot.id);
+      yield* changeEvents.notify;
+      return true;
+    },
+  );
+
+  const tellGiver: BotService["Service"]["tellGiver"] = Effect.fn("BotService.tellGiver")(
+    function* ({ source, giver, prompt }) {
+      const now = yield* isoNow;
+      yield* insertQueuedTaskRow({
+        id: BotTaskId.make(`bot-task:${yield* newUuid("Could not generate bot task id.")}`),
+        botId: giver.botId,
+        prompt,
+        kind: "task",
+        attachmentsJson: null,
+        replyToTaskId: null,
+        delegatedByTaskId: null,
+        reportForTaskId: source.id,
+        interim: true,
+        continuesTaskId:
+          giver.continuesTaskId ?? (giver.delegatedByTaskId === undefined ? null : giver.id),
+        // A report goes with the model its bot has by the time it reads it.
+        modelSelectionJson: null,
+        now,
+      }).pipe(
+        Effect.mapError((cause) =>
+          botError("Could not pass the message on.", { botId: giver.botId, cause }),
+        ),
+      );
+      yield* dispatcher.wake(giver.botId);
+      yield* changeEvents.notify;
+    },
+  );
+
   const cancelTask: BotService["Service"]["cancelTask"] = Effect.fn("BotService.cancelTask")(
     function* (input) {
       const now = yield* isoNow;
@@ -1900,6 +2072,68 @@ const make = Effect.gen(function* () {
       });
     },
   );
+
+  const stopWork: BotService["Service"]["stopWork"] = Effect.fn("BotService.stopWork")(function* ({
+    isNamed,
+    by,
+    reason,
+    message,
+  }) {
+    // Marked all at once, so that none starts because another one left the line.
+    const open = yield* sql
+      .withTransaction(
+        Effect.gen(function* () {
+          const left = openWork((yield* listTasks({})).tasks, isNamed);
+          if (left.open.every((task) => task.id === by?.id)) return [];
+          const stopped = left.all.filter((task) => task.id !== by?.id);
+          const ids = stopped.map((task) => task.id);
+          yield* sql`
+              UPDATE bot_tasks
+              SET stop_json = ${encodeTaskStopJson({
+                byTaskId: by?.id ?? null,
+                reason: reason ?? null,
+                ...(message === undefined ? {} : { messageTaskId: message }),
+              })}
+              WHERE task_id IN (SELECT value FROM json_each(${encodeTaskIds(ids)}))
+            `;
+          return stopped;
+        }),
+      )
+      .pipe(
+        Effect.mapError((cause) =>
+          cause._tag === "BotError" ? cause : botError("Could not stop the work.", { cause }),
+        ),
+      );
+    yield* Effect.forEach(
+      new Set(open.map((task) => task.botId)),
+      (botId) =>
+        dispatcher
+          .wake(botId)
+          .pipe(
+            Effect.catchCause((cause) =>
+              Effect.logWarning("a stopped bot did not wake", { botId, cause }),
+            ),
+          ),
+      { concurrency: "unbounded", discard: true },
+    );
+    yield* changeEvents.notify;
+    return open;
+  });
+
+  const stop: BotService["Service"]["stop"] = Effect.fn("BotService.stop")(function* ({
+    id,
+    taskId,
+  }) {
+    const { role } = yield* loadBot(id);
+    const { tasks } = yield* listTasks({});
+    const task = tasks.find((candidate) => candidate.id === taskId && candidate.botId === id);
+    const named = task && stopsFrom(role, tasks, task).id;
+    const reached = yield* stopWork({
+      isNamed: (candidate) =>
+        taskId === undefined ? candidate.botId === id : candidate.id === named,
+    });
+    return { stopped: reached.filter((turn) => !isOver(turn)).length };
+  });
 
   const approveTask: BotService["Service"]["approveTask"] = Effect.fn("BotService.approveTask")(
     function* (input) {
@@ -2375,7 +2609,11 @@ const make = Effect.gen(function* () {
     requestHire,
     learn: knowledge.propose,
     delegateTask,
+    addToTask,
+    tellGiver,
     cancelTask,
+    stopWork,
+    stop,
     approveTask,
     rejectTask,
     readFile,

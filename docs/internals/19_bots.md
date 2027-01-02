@@ -38,9 +38,58 @@ accepts and whom a bot sees in its roster, so an agent is never told of a bot it
   asked, because that turn goes on by itself.
 - An archived bot finishes the turn it is in and starts no other. What waits in its queue is not
   outstanding, so archiving a bot can be what lets a result climb.
+- A result without a receipt still brings the bot's last words (`reply_excerpt`). Captains often leave
+  the receipt out, and then those words are all there is.
 - Bots pass work on as often as it takes, because nobody is there to let them go on past a limit.
-  `bot_send` refuses only what leads nowhere: work handed back up its own chain, and a request whose
-  last 20 hand-offs in a row failed, were stopped or were only words (`didWork` in `BotService`).
+  `bot_send` refuses only what leads nowhere: work handed back up its own chain past the bot that gave
+  it, and a request whose last 20 hand-offs in a row failed, were stopped or were only words (`didWork`
+  in `BotService`).
+
+## One job, one turn
+
+A captain with a dozen bots gets reports faster than it can read them one by one, and each of them has
+gone stale by the time its turn comes, while new work stands behind all of them.
+
+- `joinNews` in `BotDispatcher` lets the first waiting message about a job take the others about the same
+  job along (`jobOf` in [`botWork.ts`](../../packages/shared/src/botWork.ts)): reports, word from the
+  middle, and additions. They end as `done` with `joined_task_id`, have no turn of their own, and count
+  nowhere as one. Every query for the last turn of a job has to leave them out.
+- Only the first start of a turn takes others along. What a turn was told is stored by its message id
+  and the first write wins, so nothing that joins a later try would be read.
+- Clients get them apart from the tasks (`setJoinedApart` in the client runtime), because every list of
+  turns would be wrong with them. The chat shows them above the one answer.
+- What the owner says in chat starts ahead of everything else in the line of its bot. So turns run out of
+  the order of their `ordinal`, and screens sort by `turnAt`.
+
+## Words for work at hand
+
+Bots that could only assign work tried other tools on each other's threads, and were refused.
+
+- `bot_send` with a `taskId` adds to a job that is not over (`addToTask`). An assignment nobody has read
+  takes the words in. A turn that runs gets them as a steer (`joinRunning`), and a provider that cannot
+  take one starts over with them inside the same run. Anything else is a later turn of that job, with both
+  `delegatedByTaskId` and `continuesTaskId` set. It is no part of its own, so nobody waits for it.
+- A steer can come as the turn ends. The orchestrator then gives it a run of its own, and `followLate`
+  makes that run the turn of the addition. Without this, nobody would see what came of it.
+- `bot_send` to the bot that gave the work is word from the middle of it (`tellGiver`): a report with
+  `interim`, which is left out wherever a query asks whether the work has been reported. The result still
+  climbs at the end.
+
+## Stopping work
+
+- `bots.stop` and the tool `bot_stop` both go through `stopWork`. It writes `stop_json` on all that is left
+  of the named work, also at other bots, in one transaction, so that nothing starts because something else
+  left the line. `endStopped` ends what carries it at every wake and at every slice of a wait, so a stop
+  outlives a restart. What stopped work still hands on is stopped from its first moment.
+- Stop on a turn names the whole job at that bot (`stopsFrom`), or the work would go on with the next
+  report. On the master the button names only the turn, so that its owner can end a check of a report
+  without the captains. It says how many other bots it reaches, by the same code.
+- Nobody reports on work that was stopped together with the work it was part of. Whoever waits for a part
+  that was stopped alone hears who did it and why, and not to hand it out again.
+- A message that says only "stop" (`stopWord`, in the languages of the app) counts before the bot reads it.
+  The job at hand ends with its parts, at the master too, and with "all" in it every job the bot has. The
+  bot reads the word next, with what has stopped and what bots below it still do for others (`haltedBy`),
+  and only says so. Asked to work that out by itself, a small model stopped other jobs as well.
 
 ## A task lasts as long as its helpers
 
@@ -137,6 +186,12 @@ before it reads there.
 
 What the owner allows for the session outlives an idle provider process. It ends with a change of the
 permission mode or a server restart.
+
+With one thread, a check of a report would keep the owner waiting. `answerOwnerFirst` breaks off whatever
+the master is on that its owner did not ask for themselves, as soon as they write. The turn goes back in
+line like work set aside, with `OWNER_FIRST` for a receipt, and goes on right after the answer. It is no
+steer, because what a turn hands on belongs to what that turn is about, and a new request would end up
+under an old one.
 
 ## A provider's own command
 

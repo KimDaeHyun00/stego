@@ -155,6 +155,11 @@ it("offers and sends the provider's commands, and holds Stego's old names", asyn
   expect(onSend).toHaveBeenLastCalledWith(
     expect.objectContaining({ prompt: "/goal ship it", kind: "chat" }),
   );
+  // Stop is a word to the bot and no work, also where work is written.
+  await send("Stop!");
+  expect(onSend).toHaveBeenLastCalledWith(
+    expect.objectContaining({ prompt: "Stop!", kind: "chat" }),
+  );
 
   await send("/swarm fix it");
   await expect.element(editor).toHaveTextContent("/stgswarm fix it");
@@ -169,7 +174,7 @@ it("offers and sends the provider's commands, and holds Stego's old names", asyn
   expect(onSend).toHaveBeenLastCalledWith(
     expect.objectContaining({ text: "hello", prompt: "hello", kind: "chat" }),
   );
-  expect(onSend).toHaveBeenCalledTimes(2);
+  expect(onSend).toHaveBeenCalledTimes(3);
 });
 
 it("offers a reply to the last answer where the bot remembers it, and never sends it by itself", async () => {

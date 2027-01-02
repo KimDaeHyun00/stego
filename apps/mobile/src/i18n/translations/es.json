@@ -6074,6 +6074,8 @@
       }
     ]
   ],
+  "41d3ce72e843d722": "Detuvo el trabajo de un bot",
+  "b27779dd27c4d890": "Intentó detener el trabajo de un bot",
   "99cadc030df0ce1d": "Sugirió algo para guardar",
   "9e6c2bacd699433c": "Intentó sugerir algo para guardar",
   "bee5ffe174ab7980": "Actualizó las rutinas",
@@ -10402,6 +10404,20 @@
       }
     ]
   ],
+  "3844b1a22bd59e90": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Detuvo el trabajo de un bot",
+        "declined": "Se rechazó detener el trabajo de un bot",
+        "failed": "No se pudo detener el trabajo de un bot",
+        "inProgress": "Deteniendo el trabajo de un bot",
+        "other": "Deteniendo el trabajo de un bot",
+        "stopped": "Se interrumpió la detención del trabajo de un bot"
+      }
+    ]
+  ],
   "89f7c6d44575ab3f": [
     [
       "status",
@@ -10832,6 +10848,7 @@
   "97c920e64027b2bd": "Listar los bots del equipo",
   "9ba78d7069de708f": "Entregar trabajo a un bot",
   "c06b8f2357dcddf1": "Comprobar el trabajo de los bots",
+  "5569831f1ce0d3a5": "Detener el trabajo de un bot",
   "501efd52e1ee6a93": "Proponer bots nuevos",
   "56717b15424a50e8": "Sugerir algo para guardar",
   "52665a38a69a2650": "Comprobar las rutinas",

@@ -529,6 +529,8 @@ const make = Effect.gen(function* () {
       FROM chain
       JOIN bot_tasks AS task ON task.task_id = chain.task_id
       JOIN bots AS bot ON bot.bot_id = task.bot_id
+      -- Another turn of the same work read it and has the say.
+      WHERE task.joined_task_id IS NULL
     `;
     const asked = rows
       .filter((row) => row.root_id === row.task_id)

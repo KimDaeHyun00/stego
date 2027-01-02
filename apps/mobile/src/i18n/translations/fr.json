@@ -6102,6 +6102,8 @@
       }
     ]
   ],
+  "41d3ce72e843d722": "Travail d’un bot arrêté",
+  "b27779dd27c4d890": "Tentative d’arrêt du travail d’un bot",
   "99cadc030df0ce1d": "Élément à retenir suggéré",
   "9e6c2bacd699433c": "Tentative de suggestion d’un élément à retenir",
   "bee5ffe174ab7980": "Routines mises à jour",
@@ -10454,6 +10456,20 @@
       }
     ]
   ],
+  "3844b1a22bd59e90": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Travail d’un bot arrêté",
+        "declined": "Refus d’arrêter le travail d’un bot",
+        "failed": "Impossible d’arrêter le travail d’un bot",
+        "inProgress": "Arrêt du travail d’un bot",
+        "other": "Arrêt du travail d’un bot",
+        "stopped": "Arrêt du travail d’un bot interrompu"
+      }
+    ]
+  ],
   "89f7c6d44575ab3f": [
     [
       "status",
@@ -10884,6 +10900,7 @@
   "97c920e64027b2bd": "Lister les bots de l’équipe",
   "9ba78d7069de708f": "Confier du travail à un bot",
   "c06b8f2357dcddf1": "Vérifier le travail des bots",
+  "5569831f1ce0d3a5": "Arrêter le travail d’un bot",
   "501efd52e1ee6a93": "Proposer de nouveaux bots",
   "56717b15424a50e8": "Suggérer un élément à retenir",
   "52665a38a69a2650": "Vérifier les routines",

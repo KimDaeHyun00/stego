@@ -19,12 +19,13 @@ import { ScrollToEndButton } from "../chat/TimelineOverlays";
 import { LiveSwarmCard } from "../swarm/LiveSwarmCard";
 import {
   groupByDay,
+  partsAtWork,
   wasTakenBack,
   withSwarms,
   type BotConversationModel,
 } from "./BotConversation.logic";
 import { DayHeading, enableMotionAfterPaint } from "./BotMessage";
-import { BotOwnerMessage, type BotMessageHandlers } from "./BotOwnerMessage";
+import { BotJoinedMessages, BotOwnerMessage, type BotMessageHandlers } from "./BotOwnerMessage";
 import { BotTaskFiles } from "./BotFiles";
 import { BotReview, BotTurn, type BotTurnHandlers } from "./BotTurn";
 
@@ -374,6 +375,12 @@ export function BotConversation({
                       onViewWork={onViewWork}
                       {...messageHandlers}
                     />
+                    <BotJoinedMessages
+                      joined={exchange.joined}
+                      environmentId={environmentId}
+                      roster={roster}
+                      allTasks={allTasks}
+                    />
                     {task === null || wasTakenBack(task) ? null : (
                       <BotTaskFiles environmentId={environmentId} threadId={task.threadId}>
                         <BotTurn
@@ -387,6 +394,8 @@ export function BotConversation({
                             ({ changedInTaskId }) => changedInTaskId === task.id,
                           )}
                           roster={roster}
+                          allTasks={allTasks}
+                          partsAtWork={partsAtWork(bot, task, allTasks)}
                           onReply={canReply ? onReply : undefined}
                           // What a teammate asked for is not the owner's to repeat as their own words.
                           onRetry={

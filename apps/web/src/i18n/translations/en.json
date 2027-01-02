@@ -1384,6 +1384,8 @@
       }
     ]
   ],
+  "41d3ce72e843d722": "Stopped a bot's work",
+  "b27779dd27c4d890": "Tried to stop a bot's work",
   "99cadc030df0ce1d": "Suggested something to keep",
   "9e6c2bacd699433c": "Tried to suggest something to keep",
   "bee5ffe174ab7980": "Updated the routines",
@@ -5689,6 +5691,20 @@
       }
     ]
   ],
+  "3844b1a22bd59e90": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Stopped a bot's work",
+        "declined": "Declined to stop a bot's work",
+        "failed": "Failed to stop a bot's work",
+        "inProgress": "Stopping a bot's work",
+        "other": "Stopping a bot's work",
+        "stopped": "Stopped before it stopped a bot's work"
+      }
+    ]
+  ],
   "89f7c6d44575ab3f": [
     [
       "status",
@@ -6139,6 +6155,7 @@
   "97c920e64027b2bd": "List the team's bots",
   "9ba78d7069de708f": "Hand work to a bot",
   "c06b8f2357dcddf1": "Check the bots' work",
+  "5569831f1ce0d3a5": "Stop a bot's work",
   "501efd52e1ee6a93": "Propose new bots",
   "56717b15424a50e8": "Suggest something to keep",
   "52665a38a69a2650": "Check the routines",
@@ -10006,6 +10023,7 @@
   "a678242327c2fafc": "Discard edits",
   "e04df0aa4c7bceef": "Don't save",
   "843f4220ea4a9a02": "Working on parts at the same time",
+  "5274e0fdc6fa45c5": "Stopping…",
   "98688e2516f72397": [
     [
       "count",
@@ -10079,15 +10097,28 @@
   "895a4f59927030b2": "Goes out once the server is back",
   "2cb70c8709566f23": "Sending…",
   "ecf8bfd2a92ab47b": ["Open ", ["name"], "'s work this was assigned from"],
+  "539e69bdd946468b": ["Added by ", ["name"]],
   "70c855b430484fa6": ["Assigned by ", ["name"]],
   "521527791938d629": ["Open ", ["name"], "'s work this report covers"],
+  "1590e5ce30ee5843": "is still at it",
   "3fe2e4c4a341b146": "has a question",
   "cb771e47a2250859": "reported back",
   "2b1b5d3c78bb0c35": ["reported back · ", ["outcome"]],
   "8f436a77985ef204": "Send this as work",
   "fc4524549a538381": "Cancelled before it was read",
+  "73295420fefde3aa": ["Cancelled by ", ["bot"], " before it was read"],
   "c354d7744802ebf6": "Your answer",
   "4677cb8c2a2aced8": "Task",
+  "c6758fd83c413a3b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Show ", ["count"], " more report"],
+        "other": ["Show ", ["count"], " more reports"]
+      }
+    ]
+  ],
   "bba3b5fbc160c0b6": "Edit",
   "51f10dd23308909e": "Remove",
   "2745d9d92eb03522": "A teammate reported back",
@@ -10139,6 +10170,7 @@
       }
     ]
   ],
+  "6b460e51bb5ef11d": "Stop all",
   "ace3070cbeb32e31": "Show fewer",
   "8993a70f71458fe6": "Make your own",
   "cb2c2ca7b5b67fdf": "Teams",
@@ -10607,10 +10639,20 @@
   "0a09fa91f92ea690": "Assign a task",
   "4947bd44227df6c6": "Choose the bot to assign",
   "0d32f864cd7198a1": "Swarms at work",
-  "5274e0fdc6fa45c5": "Stopping…",
   "e835c90c66c7e33e": "Stop this work",
+  "5a9a91f2d8c5171d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Stop this work and what ", ["count"], " other bot does for it"],
+        "other": ["Stop this work and what ", ["count"], " other bots do for it"]
+      }
+    ]
+  ],
   "7e4867affdc5944d": "Being checked by a fresh reviewer.",
   "f806b574afe23782": "This wasn't finished.",
+  "fdf8e102b24024aa": ["Stopped by ", ["bot"]],
   "70271664adc1453d": "Finished without anything to add.",
   "64718c51cac41363": "View work",
   "4dfe32ac16cb370e": "Finished, but it isn't clear whether the result was checked.",

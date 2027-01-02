@@ -1615,6 +1615,8 @@
       }
     ]
   ],
+  "41d3ce72e843d722": "Zatrzymano pracę bota",
+  "b27779dd27c4d890": "Próbowano zatrzymać pracę bota",
   "99cadc030df0ce1d": "Zaproponowano coś do zapamiętania",
   "9e6c2bacd699433c": "Próbowano zaproponować coś do zapamiętania",
   "bee5ffe174ab7980": "Zaktualizowano rutyny",
@@ -6513,6 +6515,20 @@
       }
     ]
   ],
+  "3844b1a22bd59e90": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Zatrzymano pracę bota",
+        "declined": "Odrzucono zatrzymanie pracy bota",
+        "failed": "Nie udało się zatrzymać pracy bota",
+        "inProgress": "Zatrzymywanie pracy bota",
+        "other": "Zatrzymywanie pracy bota",
+        "stopped": "Przerwano zatrzymywanie pracy bota"
+      }
+    ]
+  ],
   "89f7c6d44575ab3f": [
     [
       "status",
@@ -6965,6 +6981,7 @@
   "97c920e64027b2bd": "Wyświetl listę botów w zespole",
   "9ba78d7069de708f": "Przekaż pracę botowi",
   "c06b8f2357dcddf1": "Sprawdź pracę botów",
+  "5569831f1ce0d3a5": "Zatrzymaj pracę bota",
   "501efd52e1ee6a93": "Zaproponuj nowe boty",
   "56717b15424a50e8": "Zaproponuj coś do zapamiętania",
   "52665a38a69a2650": "Sprawdź rutyny",
@@ -11137,6 +11154,7 @@
   "a678242327c2fafc": "Discard edits",
   "e04df0aa4c7bceef": "Nie zapisuj",
   "843f4220ea4a9a02": "Pracuje nad kilkoma częściami naraz",
+  "5274e0fdc6fa45c5": "Zatrzymywanie…",
   "98688e2516f72397": [
     [
       "count",
@@ -11212,15 +11230,30 @@
   "895a4f59927030b2": "Zostanie wysłana, gdy serwer wróci",
   "2cb70c8709566f23": "Wysyłanie…",
   "ecf8bfd2a92ab47b": ["Otwórz pracę bota ", ["name"], ", który ją przydzielił"],
+  "539e69bdd946468b": ["Dodane przez ", ["name"]],
   "70c855b430484fa6": ["Przypisane przez ", ["name"]],
   "521527791938d629": ["Otwórz pracę bota ", ["name"], ", której dotyczy ten raport"],
+  "1590e5ce30ee5843": "wciąż nad tym pracuje",
   "3fe2e4c4a341b146": "ma pytanie",
   "cb771e47a2250859": "złożył raport",
   "2b1b5d3c78bb0c35": ["złożył raport · ", ["outcome"]],
   "8f436a77985ef204": "Send this as work",
   "fc4524549a538381": "Anulowano przed przeczytaniem",
+  "73295420fefde3aa": ["Anulowane przez ", ["bot"], " przed przeczytaniem"],
   "c354d7744802ebf6": "Twoja odpowiedź",
   "4677cb8c2a2aced8": "Zadanie",
+  "c6758fd83c413a3b": [
+    [
+      "count",
+      "plural",
+      {
+        "few": ["Pokaż jeszcze ", ["count"], " raporty"],
+        "many": ["Pokaż jeszcze ", ["count"], " raportów"],
+        "one": ["Pokaż jeszcze ", ["count"], " raport"],
+        "other": ["Pokaż jeszcze ", ["count"], " raportu"]
+      }
+    ]
+  ],
   "bba3b5fbc160c0b6": "Edytuj",
   "51f10dd23308909e": "Usuń",
   "2745d9d92eb03522": "Członek zespołu złożył raport",
@@ -11288,6 +11321,7 @@
       }
     ]
   ],
+  "6b460e51bb5ef11d": "Zatrzymaj wszystko",
   "ace3070cbeb32e31": "Pokaż mniej",
   "8993a70f71458fe6": "Utwórz własnego",
   "cb2c2ca7b5b67fdf": "Zespoły",
@@ -11770,10 +11804,22 @@
   "0a09fa91f92ea690": "Przydziel zadanie",
   "4947bd44227df6c6": "Wybierz bota do przydzielenia",
   "0d32f864cd7198a1": "Swarmy w toku",
-  "5274e0fdc6fa45c5": "Zatrzymywanie…",
   "e835c90c66c7e33e": "Zatrzymaj tę pracę",
+  "5a9a91f2d8c5171d": [
+    [
+      "count",
+      "plural",
+      {
+        "few": ["Zatrzymaj tę pracę i części, które robią ", ["count"], " inne boty"],
+        "many": ["Zatrzymaj tę pracę i części, które robi ", ["count"], " innych botów"],
+        "one": ["Zatrzymaj tę pracę i część, którą robi ", ["count"], " inny bot"],
+        "other": ["Zatrzymaj tę pracę i części, które robi ", ["count"], " innego bota"]
+      }
+    ]
+  ],
   "7e4867affdc5944d": "Sprawdzane przez niezależnego recenzenta.",
   "f806b574afe23782": "Nie udało mi się tego skończyć.",
+  "fdf8e102b24024aa": ["Zatrzymane przez ", ["bot"]],
   "70271664adc1453d": "Gotowe. Nie mam nic do dodania.",
   "64718c51cac41363": "Pokaż pracę",
   "4dfe32ac16cb370e": "Gotowe, ale nie wiadomo, czy wynik został sprawdzony.",

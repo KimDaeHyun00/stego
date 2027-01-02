@@ -2,6 +2,7 @@ import {
   BotId,
   BotTaskId,
   ThreadId,
+  type Bot,
   type BotTask,
   type OrchestrationV2ConversationMessage,
   type OrchestrationV2Run,
@@ -13,6 +14,7 @@ import type { BotOutgoing } from "~/state/bots";
 import {
   answeredTask,
   buildBotConversation,
+  partsAtWork,
   taskHelpers,
   taskRuns,
   withModelNames,
@@ -133,6 +135,58 @@ describe("buildBotConversation", () => {
     // Once its time has come it is in front again, also where no account has room for it.
     const held = { ...aside, failureDetail: review.failureDetail };
     expect(keys([held, next], []).waiting).toEqual(["next"]);
+  });
+
+  it("puts what the owner says first in line, and turns in the order they ran", () => {
+    const queued = { status: "queued", completedAt: null } as const;
+    const running = row("running", 1, { status: "active", completedAt: null });
+    const report = row("report", 2, {
+      ...queued,
+      kind: "task",
+      reportForTaskId: BotTaskId.make("part"),
+    });
+    const assigned = row("assigned", 3, {
+      ...queued,
+      kind: "chat",
+      delegatedByTaskId: BotTaskId.make("above"),
+    });
+    const word = row("word", 4, queued);
+    expect(keys([running, report, assigned, word], []).waiting).toEqual([
+      "word",
+      "report",
+      "assigned",
+    ]);
+    const ran = { ...report, status: "done", startedAt: "2026-12-23T09:20:00.000Z" } as const;
+    const said = { ...word, status: "done", startedAt: "2026-12-23T09:10:00.000Z" } as const;
+    expect(keys([ran, said], []).shown).toEqual(["word", "report"]);
+  });
+});
+
+describe("partsAtWork", () => {
+  it("counts the bots that Stop reaches, also further down, and for the leader only its own turn", () => {
+    const of = (bot: string) => ({ botId: BotId.make(bot) });
+    const by = (id: string) => ({ delegatedByTaskId: BotTaskId.make(id) });
+    const open = { status: "active", completedAt: null } as const;
+    const first = row("first", 1, by("request"));
+    const turn = row("turn", 2, {
+      ...open,
+      continuesTaskId: first.id,
+      reportForTaskId: BotTaskId.make("page"),
+    });
+    const tasks = [
+      row("request", 1, of("leader")),
+      first,
+      turn,
+      row("page", 1, { ...of("screens"), ...by("first") }),
+      row("form", 2, { ...of("screens"), ...by("first"), ...open }),
+      row("icon", 1, { ...of("icons"), ...by("form"), ...open }),
+      row("other", 1, { ...of("api"), ...by("elsewhere"), ...open }),
+      row("word", 2, { ...of("leader"), ...open, reportForTaskId: turn.id, interim: true }),
+    ];
+    const bot = (id: string, role: Bot["role"]) => ({ id: BotId.make(id), role }) as Bot;
+    expect(partsAtWork(bot("bot-1", "master"), turn, tasks)).toBe(2);
+    expect(partsAtWork(bot("bot-1", "master"), first, tasks)).toBe(0);
+    expect(partsAtWork(bot("leader", "chief"), tasks.at(-1)!, tasks)).toBe(0);
   });
 });
 

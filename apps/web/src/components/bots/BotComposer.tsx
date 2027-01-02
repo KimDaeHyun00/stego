@@ -16,6 +16,7 @@ import {
   serializeComposerFileLink,
 } from "@stego-dev/shared/composerTrigger";
 import { inheritedModelSelection } from "@stego-dev/shared/projectSettings";
+import { stopWord } from "@stego-dev/shared/stopWord";
 import {
   isNativeBotCommand,
   opensWithProviderCommand,
@@ -661,8 +662,16 @@ export function BotComposer({
       return;
     }
     const asked = replyTo === null ? /^\/stg(task|chat)(?!\S)\s*/i.exec(rawPrompt) : null;
-    const sentKind = asked === null ? kind : asked[1]?.toLowerCase() === "task" ? "task" : "chat";
     const text = rawPrompt.slice(asked?.[0].length ?? 0);
+    const sentKind =
+      // The server ends the work at hand for it, and the bot says what has stopped.
+      replyTo === null && stopWord(text) !== undefined
+        ? "chat"
+        : asked === null
+          ? kind
+          : asked[1]?.toLowerCase() === "task"
+            ? "task"
+            : "chat";
     if (text === "") {
       patchBotDraft(key, { text: "", cursor: 0 });
       switchMode(sentKind);

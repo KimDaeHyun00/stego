@@ -2,10 +2,14 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
+  type Bot,
+  BotId,
   BotRoutineId,
   type BotTask,
+  BotTaskId,
   EnvironmentId,
   type OrchestratorMcpBotScheduleInput,
+  type OrchestratorMcpBotStopInput,
   ProjectId,
   ProviderInstanceId,
   ThreadId,
@@ -86,7 +90,7 @@ const hire = Effect.fn(function* (name: string) {
   const { bot } = yield* bots.create({ name, projectId });
   const threadId = ThreadId.make(`thread:${name}`);
   const scope: McpInvocationScope = {
-    environmentId: EnvironmentId.make("environment:routines"),
+    environmentId: EnvironmentId.make("environment:bots"),
     requestNamespace: name,
     thread: {
       threadId,
@@ -100,7 +104,7 @@ const hire = Effect.fn(function* (name: string) {
   };
   /** Ends the turn before, if there is one. */
   const begin = (task: Pick<BotTask, "id">, turn: { kind?: string; status?: string } = {}) =>
-    sql`UPDATE bot_tasks SET status = 'done' WHERE bot_id = ${bot.id}`.pipe(
+    sql`UPDATE bot_tasks SET status = 'done' WHERE bot_id = ${bot.id} AND status IN ('planning', 'active')`.pipe(
       Effect.andThen(
         sql`UPDATE bot_tasks SET status = ${turn.status ?? "active"}, kind = ${turn.kind ?? "chat"}, thread_id = ${threadId} WHERE task_id = ${task.id}`,
       ),
@@ -111,6 +115,11 @@ const hire = Effect.fn(function* (name: string) {
     bot,
     task,
     begin,
+    send: (botId: Bot["id"], prompt: string, taskId?: BotTaskId) =>
+      mcp.botSend(scope, { botId, prompt, taskId }),
+    /** What a bot still has to do, in the order it says so. */
+    jobs: (botId: Bot["id"]) => Effect.map(mcp.botTasks(scope, { botId }), ({ tasks }) => tasks),
+    stop: (input: OrchestratorMcpBotStopInput) => mcp.botStop(scope, input),
     list: Effect.map(mcp.botRoutines(scope), ({ routines }) => routines),
     schedule: (input: OrchestratorMcpBotScheduleInput) => mcp.botSchedule(scope, input),
     /** What the bot hears when a call is turned down. */
@@ -259,4 +268,148 @@ it.effect("a bot hears how to do it right when a routine is turned down", () =>
     const over = yield* ada.schedule({ routineId: once!.routineId, name: "Over" });
     assert.include(over.next, "Its one time is over");
   }).pipe(Effect.provide(layer)),
+);
+
+it.effect("a captain stops a job of its team with all that came of it, and nobody else may", () =>
+  Effect.gen(function* () {
+    const bots = yield* BotService.BotService;
+    const ada = yield* hire("Ada");
+    const ben = yield* hire("Ben");
+    const cem = yield* hire("Cem");
+    const build = yield* ada.send(ben.bot.id, "Build the shop.");
+    const check = yield* ada.send(ben.bot.id, "Check the shop.");
+    const { task: note } = yield* bots.enqueueTask({ botId: ben.bot.id, prompt: "Write it down." });
+    yield* ben.begin({ id: build.taskId }, { kind: "task" });
+    const page = yield* ben.send(cem.bot.id, "Build the page.");
+    const reason = "The owner said stop.";
+    assert.deepEqual(yield* ada.jobs(ben.bot.id), [
+      {
+        taskId: build.taskId,
+        botName: "Ben",
+        ordinal: 2,
+        promptExcerpt: "Build the shop.",
+        givenBy: "Ada",
+        state: "is running",
+      },
+      {
+        taskId: check.taskId,
+        botName: "Ben",
+        ordinal: 3,
+        promptExcerpt: "Check the shop.",
+        givenBy: "Ada",
+        state: "waits in line",
+      },
+      {
+        taskId: note.id,
+        botName: "Ben",
+        ordinal: 4,
+        promptExcerpt: "Write it down.",
+        givenBy: "the owner",
+        state: "waits in line",
+      },
+    ]);
+    assert.deepEqual(
+      (yield* ada.jobs(ada.bot.id)).map((job) => "state" in job && job.state),
+      ["is running at Ben"],
+    );
+
+    for (const [input, said] of [
+      [{ botId: ada.bot.id, reason }, /^capability_denied: .+ do not lead Ada/],
+      [{ taskIds: [check.taskId], reason }, /^capability_denied: .+ neither lead Ben nor gave/],
+      [{ taskIds: [BotTaskId.make("bot-task:gone")], reason }, /^task_not_found: /],
+      [{ reason }, /^invalid_request: /],
+    ] as const) {
+      const { code, message } = yield* Effect.flip(cem.stop(input));
+      assert.match(`${code}: ${message}`, said);
+    }
+    assert.strictEqual((yield* Effect.flip(cem.jobs(ben.bot.id))).code, "capability_denied");
+
+    const one = yield* ada.stop({ taskIds: [build.taskId], reason });
+    assert.sameMembers(
+      one.stopped.map(({ taskId }) => taskId),
+      [build.taskId, page.taskId],
+    );
+    assert.deepEqual(
+      one.goesOn.map(({ taskId }) => taskId),
+      [check.taskId, note.id],
+    );
+    const stopOf = Effect.map(bots.listTasks({}), ({ tasks }) =>
+      tasks.flatMap(({ prompt, stop }) => (stop === undefined ? [] : [[prompt, stop] as const])),
+    );
+    const byAda = { byTaskId: ada.task.id, reason };
+    assert.sameDeepMembers(yield* stopOf, [
+      ["Build the shop.", byAda],
+      ["Build the page.", byAda],
+    ]);
+    // A turn that is being stopped can still be at it.
+    assert.include((yield* Effect.flip(ben.send(cem.bot.id, "And this."))).message, "was stopped");
+
+    // The dispatcher would have ended them by now.
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`UPDATE bot_tasks SET status = 'cancelled' WHERE stop_json IS NOT NULL`;
+    // All of a bot, also what its owner gave it, but never the turn that does it.
+    yield* ben.begin({ id: check.taskId }, { kind: "task" });
+    const all = yield* ben.stop({ botId: ben.bot.id, reason });
+    assert.deepEqual(
+      all.stopped.map(({ taskId }) => taskId),
+      [note.id],
+    );
+    assert.deepEqual(all.goesOn, []);
+    assert.include((yield* ada.stop({ taskIds: [build.taskId], reason })).next, "was open anymore");
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect(
+  "a bot adds to a job of another, and writes to the one above from the middle of its own",
+  () =>
+    Effect.gen(function* () {
+      const bots = yield* BotService.BotService;
+      const ada = yield* hire("Ada");
+      const ben = yield* hire("Ben");
+      const cem = yield* hire("Cem");
+      // Its name does as well as its id.
+      const build = yield* ada.send(BotId.make("ben"), "Build the shop.");
+      assert.strictEqual(build.botId, ben.bot.id);
+      const ofBot = (bot: Bot) =>
+        Effect.map(bots.listTasks({ botId: bot.id }), ({ tasks }) => tasks);
+
+      const added = yield* ada.send(ben.bot.id, "Make it blue.", build.taskId);
+      assert.deepEqual([added.taskId, added.ordinal], [build.taskId, build.ordinal]);
+      assert.include(added.next, "part of that job now");
+      yield* ben.begin({ id: build.taskId }, { kind: "task" });
+      yield* ada.send(ben.bot.id, "Make it round.", build.taskId);
+      const jobs = yield* ofBot(ben.bot);
+      assert.deepEqual(
+        jobs.slice(1).map(({ prompt, continuesTaskId }) => [prompt, continuesTaskId]),
+        [
+          ["Build the shop.\n\nAda added:\nMake it blue.", undefined],
+          ["Make it round.", build.taskId],
+        ],
+      );
+      assert.strictEqual(
+        (yield* Effect.flip(cem.send(ben.bot.id, "And tall.", build.taskId))).code,
+        "capability_denied",
+      );
+
+      // Work does not go back up, but word of it does, and the job is still owed.
+      const told = yield* ben.send(ada.bot.id, "It can open today.");
+      assert.include(told.next, "your result still reports back");
+      const word = (yield* ofBot(ada.bot)).at(-1)!;
+      assert.deepEqual(
+        [word.prompt, word.interim, word.reportForTaskId],
+        ["It can open today.", true, build.taskId],
+      );
+      yield* ben.send(cem.bot.id, "Paint it.");
+      const paint = (yield* ofBot(cem.bot)).at(-1)!;
+      yield* cem.begin(paint, { kind: "task" });
+      const refused = yield* Effect.flip(cem.send(ada.bot.id, "Hello."));
+      assert.include(refused.message, "You got the work from Ben: tell Ben what Ada should know");
+
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`UPDATE bot_tasks SET status = 'done' WHERE bot_id IN (${ben.bot.id}, ${cem.bot.id})`;
+      assert.include(
+        (yield* Effect.flip(ada.send(ben.bot.id, "Too late.", build.taskId))).message,
+        "job 2 of Ben is over",
+      );
+    }).pipe(Effect.provide(layer)),
 );
