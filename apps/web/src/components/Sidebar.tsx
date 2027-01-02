@@ -268,6 +268,7 @@ import { titleRegenerationToast } from "./threadTitleRegenerationToast";
 import { copyThreadReference } from "../lib/copyThreadReference";
 import { threadChipCopyTarget } from "@stego-dev/client-runtime/thread-reference";
 import { Button } from "./ui/button";
+import { CollapsibleSectionHeader } from "./ui/collapsible-section-header";
 import { isProjectPinShortcut, ProjectPinButton } from "./ProjectPinButton";
 import { blockConfirmationShortcut, isInsideKeybindingCapture } from "../shortcuts/dispatcher";
 import {
@@ -385,6 +386,8 @@ const SETTLED_SHELF_EXPANDED_KEY = "t3code:sidebar:settled-expanded";
 const SNOOZED_SHELF_EXPANDED_KEY = "t3code:sidebar:snoozed-expanded";
 const WORKING_SHELF_EXPANDED_KEY = "t3code:sidebar:working-expanded";
 const WAITING_SHELF_EXPANDED_KEY = "t3code:sidebar:waiting-expanded";
+const OTHER_PROJECTS_EXPANDED_KEY = "t3code:sidebar:other-projects-expanded";
+const OTHER_PROJECTS_ROW_ID = "shelf:other-projects";
 const THREAD_SEARCH_KEY = "t3code:sidebar:thread-search";
 
 const inboxReturns = createInboxReturnTracker();
@@ -595,7 +598,7 @@ function useSidebarThreads(input: {
           });
           return {
             group: folder.group,
-            collapsed,
+            collapsed: folder.threads.length === 0 ? null : collapsed,
             threads: shown,
             hiddenThreads: hidden,
             hidesOpenThread: hidden.some(isOpenThread),
@@ -1514,6 +1517,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     keepEmptyFolders: (group) =>
       scopedProjectGroups.length > 0 || (!group.archived && (group.pinned || !group.isScratch)),
   });
+  const [otherProjectsExpanded, setOtherProjectsExpanded] = useLocalStorage(
+    OTHER_PROJECTS_EXPANDED_KEY,
+    false,
+    Schema.Boolean,
+  );
 
   const awaitsRouteThread =
     routeRowThreadKey !== null &&
@@ -2353,6 +2361,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     workingShelfExpanded,
     snoozedShelfExpanded,
     settledShelfExpanded,
+    otherProjectsExpanded,
     showEmptyState,
     ...[...subagentGroups].map(([key, group]) => `${key}=${group.rows.length}`),
   ].join(":");
@@ -4002,13 +4011,17 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                         continue;
                       }
                       if (projectFolders !== null && item.marker === "active-placeholder") {
-                        for (const folder of projectFolders) {
+                        const pushFolder = (
+                          folder: (typeof projectFolders)[number],
+                          parentRowId?: string,
+                        ) => {
                           const folderRow = sidebarFolderRowId(folder.group.projectKey);
                           const showMore = !folder.collapsed && folder.hiddenThreads.length > 0;
                           items.push(
                             <SidebarProjectFolderHeader
                               key={`project-folder:${folder.group.projectKey}`}
                               group={folder.group}
+                              parentRowId={parentRowId}
                               collapsed={folder.collapsed}
                               hiddenThreads={folder.hiddenThreads}
                               hidesOpenThread={folder.hidesOpenThread}
@@ -4053,6 +4066,39 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                                 </button>
                               </li>,
                             );
+                          }
+                        };
+                        // Projects without active threads close away below the folders. Pinned ones
+                        // and a filter's keep their place.
+                        const isOther = (folder: (typeof projectFolders)[number]) =>
+                          folder.collapsed === null &&
+                          !folder.group.pinned &&
+                          scopedProjectGroups.length === 0;
+                        const others = projectFolders.filter(isOther);
+                        for (const folder of projectFolders) {
+                          if (!isOther(folder)) pushFolder(folder);
+                        }
+                        // With no folder above them they are the list, so nothing closes them away.
+                        const closable = others.length > 0 && others.length < projectFolders.length;
+                        if (closable) {
+                          items.push(
+                            <li key="other-projects" className="list-none">
+                              <CollapsibleSectionHeader
+                                data-sidebar-row={OTHER_PROJECTS_ROW_ID}
+                                expanded={otherProjectsExpanded}
+                                onClick={() => setOtherProjectsExpanded((value) => !value)}
+                                accessory={
+                                  <span className="font-normal tabular-nums">{others.length}</span>
+                                }
+                              >
+                                {gt({ context: "sidebar section" })`Other projects`}
+                              </CollapsibleSectionHeader>
+                            </li>,
+                          );
+                        }
+                        if (!closable || otherProjectsExpanded) {
+                          for (const folder of others) {
+                            pushFolder(folder, closable ? OTHER_PROJECTS_ROW_ID : undefined);
                           }
                         }
                         continue;

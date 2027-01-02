@@ -28,6 +28,7 @@ const FOLDER_DOT_LABEL = {
  */
 export function SidebarFolderRow({
   rowId,
+  parentRowId,
   icon,
   name,
   collapsed,
@@ -42,9 +43,12 @@ export function SidebarFolderRow({
 }: {
   /** The folder's sidebar tree row; its rows name it as their parent. */
   readonly rowId: string;
+  /** The row that closes this one away, if one does. */
+  readonly parentRowId?: string | undefined;
   readonly icon: ReactNode;
   readonly name: string;
-  readonly collapsed: boolean;
+  /** Null while the project has no rows: with nothing to unfold, a press adds the first one. */
+  readonly collapsed: boolean | null;
   readonly hiddenCount: number;
   readonly dot: ProjectFolderDot | null;
   /** What is open is hidden in here. */
@@ -62,15 +66,19 @@ export function SidebarFolderRow({
   return (
     <li
       data-testid="sidebar-project-folder"
-      className="group/project-folder relative mt-2 list-none first:mt-0"
+      className={cn(
+        "group/project-folder relative list-none",
+        parentRowId === undefined && "mt-2 first:mt-0",
+      )}
     >
       <button
         type="button"
         data-sidebar-row={rowId}
+        data-sidebar-parent={parentRowId}
         data-highlight-key={rowId}
-        aria-expanded={!collapsed}
+        aria-expanded={collapsed === null ? undefined : !collapsed}
         aria-current={current || undefined}
-        onClick={onToggle}
+        onClick={collapsed === null ? onAction : onToggle}
         onContextMenu={onContextMenu}
         className={cn(
           "flex h-8 w-full cursor-pointer items-center gap-2.5 rounded-(--control-radius) px-(--sidebar-row-content-inset) text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
@@ -107,7 +115,7 @@ export function SidebarFolderRow({
           aria-hidden
           className={cn(
             "size-3 shrink-0 text-sidebar-muted-foreground transition-transform",
-            collapsed && "-rotate-90",
+            collapsed === null ? "invisible" : collapsed && "-rotate-90",
           )}
         />
       </button>

@@ -467,9 +467,11 @@ describe("sidebar project folders", () => {
     __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, sidebarGroupByProject: true });
     const previousUiState = useUiStateStore.getState();
     stack.defer(() => useUiStateStore.setState(previousUiState, true));
+    stack.defer(() => localStorage.clear());
     const projects = [project("alpha"), project("beta")];
     const threads = projects.map(({ id }, index) => threadShell(id, index));
-    vi.mocked(useProjects).mockReturnValue(projects);
+    const startThread = vi.fn().mockResolvedValue(null);
+    vi.mocked(useProjects).mockReturnValue([project("threadless"), ...projects]);
     vi.mocked(useQuietThreadShells).mockReturnValue(threads);
     const routeTo = (index: number) => {
       const threadRef = scopeThreadRef(threads[index]!.environmentId, threads[index]!.id);
@@ -479,7 +481,7 @@ describe("sidebar project folders", () => {
         activeThread: null,
         defaultProjectRef: null,
         defaultProjectFallbackReady: true,
-        handleNewThread: vi.fn().mockResolvedValue(null),
+        handleNewThread: startThread,
         routeDraftId: null,
         routeThreadRef: threadRef,
       });
@@ -514,6 +516,24 @@ describe("sidebar project folders", () => {
     await expect.element(screen.getByText("Thread 1").first()).toBeInTheDocument();
     await expect.element(alpha).toHaveAttribute("aria-expanded", "false");
     await expect.element(alpha).not.toHaveAttribute("aria-current");
+
+    // A project without threads waits in the closed row, where a press starts one.
+    const threadless = screen.getByRole("button", { name: "threadless", exact: true });
+    const others = screen.getByRole("button", { name: /^Other projects/ });
+    await expect.element(threadless).not.toBeInTheDocument();
+    await userEvent.click(others);
+    await userEvent.click(threadless);
+    expect(startThread).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ projectId: "threadless" }),
+    );
+
+    // Without a thread anywhere, the projects are the list.
+    await userEvent.click(others);
+    vi.mocked(useQuietThreadShells).mockReturnValue([]);
+    await screen.rerender(sidebar());
+    await expect.element(others).not.toBeInTheDocument();
+    await expect.element(threadless).toBeInTheDocument();
+    await expect.element(alpha).toBeInTheDocument();
   });
 });
 
